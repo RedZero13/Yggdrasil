@@ -91,4 +91,4 @@ export function drawHome() {
   suite.home?.(extra);
 }
 setInterval(() => { if (!root.hidden && !document.hidden) drawHome(); }, 30_000);
-new ResizeObserver(scenery).observe(sky);
+new ResizeObserver(() => requestAnimationFrame(scenery)).observe(sky);

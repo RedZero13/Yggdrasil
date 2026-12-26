@@ -168,7 +168,7 @@ function measure() {
   room();
   if (isWide()) tell('layout', { top: bar.offsetHeight, bottom: isApple ? -low : 0 }); else tell('layout', { top: 0, bottom: bar.offsetHeight - parseFloat(getComputedStyle(bar).paddingBottom) });
 }
-new ResizeObserver(measure).observe(bar);
+new ResizeObserver(() => requestAnimationFrame(measure)).observe(bar); // On the next frame, since measuring can change its size again.
 addEventListener('resize', () => { const was = isWide(); room(); if (was !== isWide()) { draw(); measure(); } });
 on('back', () => { if (!closeTop() && !closeFind()) back(); });
 on('held', openHeld);
