@@ -199,10 +199,10 @@ test('downloads are saved inside the downloads folder', async () => {
 });
 
 test('private windows leave no history and forget cookies', async () => {
-  await k.main(() => { globalThis.yggBrowser.history.clear(); globalThis.normal = globalThis.yggBrowser.lastWindow; globalThis.yggBrowser.newWindow({ isPrivate: true, url: 'http://b.test/' }); });
-  await until(async () => { const s = await k.state(); return s.isPrivate && s.tabs[0].title === 'Beta'; });
-  assert.deepEqual(await k.main(() => Object.keys(globalThis.yggBrowser.history.entries)), []);
-  assert.ok(!(await k.main(() => JSON.stringify(globalThis.normal.serialize()))).includes('"b.test'));
+  await k.main(() => { globalThis.yggBrowser.history.clear(); globalThis.normal = globalThis.yggBrowser.lastWindow; globalThis.yggBrowser.newWindow({ isPrivate: true, url: 'http://c.test/?secret' }); });
+  await until(async () => { const s = await k.state(); return s.isPrivate && s.tabs[0].title === 'Gamma'; });
+  assert.ok(!(await k.main(() => JSON.stringify(globalThis.yggBrowser.history.entries))).includes('secret')); // The other window may still be going back to its own page.
+  assert.ok(!(await k.main(() => JSON.stringify(globalThis.normal.serialize()))).includes('secret'));
   await k.main(() => { globalThis.yggBrowser.lastWindow.win.close(); });
   await until(() => k.main(() => globalThis.yggBrowser.windows.size === 1));
 });

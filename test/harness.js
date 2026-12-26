@@ -48,7 +48,9 @@ async function inspect(url) {
   const send = (method, params) => new Promise((resolve) => { waiting.set(++n, resolve); ws.send(JSON.stringify({ id: n, method, params })); });
   const evaluate = async (fn, arg) => {
     const expression = `(async () => { const e = process.getBuiltinModule('module').createRequire(process.cwd() + '/')('electron'); return JSON.stringify(await (${fn})(e, ${JSON.stringify(arg) ?? 'undefined'})); })()`;
-    const { result, error } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    let timer; // Without an end to it, a test that hangs doesn't say where.
+    const { result, error } = await Promise.race([send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }), new Promise((r) => { timer = setTimeout(r, 30_000 * SLOW, { error: { message: `No answer from the browser to: ${String(fn).slice(0, 300)} ${JSON.stringify(arg)?.slice(0, 300) ?? ''}` } }); })]);
+    clearTimeout(timer);
     if (error || result.exceptionDetails) throw new Error(error?.message ?? result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value === undefined ? undefined : JSON.parse(result.result.value);
   };

@@ -27,7 +27,7 @@ before(async () => {
 after(async () => { await k?.close(); await net?.close(); tv?.close(); });
 const dialog = () => k.ui.getByRole('dialog', { name: 'Play on a TV' });
 const row = () => k.ui.getByRole('group', { name: 'Playing on a TV' });
-const video = async () => { await k.page('v.src = "/film.webm"; new Promise((r) => v.oncanplay = () => r(1))'); };
+const video = async () => { await k.page('v.src = "/film.webm"; new Promise((r, no) => { v.oncanplay = () => r(1); v.onerror = () => no(Error(v.error.message)); })'); };
 
 test('what televisions say is read with care', async () => {
   assert.deepEqual(unpack(pack({ from: 'a', to: 'b', ns: 'n', data: 'é'.repeat(200) }).subarray(4)), { from: 'a', to: 'b', ns: 'n', data: 'é'.repeat(200) });
