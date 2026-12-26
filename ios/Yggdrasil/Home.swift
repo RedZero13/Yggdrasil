@@ -62,7 +62,7 @@ final class Home: UIViewController {
             self.keys = at.maxY >= self.view.bounds.maxY - 1 ? max(0, self.view.bounds.maxY - at.minY) : 0 // One that floats covers nothing.
             self.place(); self.tellInsets()
         }
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (me: Home, _) in me.tell("dark", ["dark": me.isDark]) }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { (me: Home, _) in me.tell("dark", ["dark": me.isDark, "scale": me.textScale]) }
         Shields.shared.changed = { [weak self] in self?.open.forEach { $0.rearm() } }
         face.load(URLRequest(url: URL(string: "ygg://\(Address.face)/")!))
     }
@@ -153,9 +153,11 @@ final class Home: UIViewController {
     func tryOut(_ m: [String: Any]) { heard(m) }
     #endif
 
+    /** The text size chosen in Settings, against the usual one. */
+    private var textScale: Double { Double(UIFontMetrics(forTextStyle: .body).scaledValue(for: 16, compatibleWith: traitCollection) / 16) }
     private var isDark: Bool { traitCollection.userInterfaceStyle == .dark }
     private func boot() -> [String: Any] {
-        ["kept": keep.all(), "dark": isDark, "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "", "device": UIDevice.current.name, "engine": UIDevice.current.systemVersion, "private": true,
+        ["kept": keep.all(), "dark": isDark, "scale": textScale, "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "", "device": UIDevice.current.name, "engine": UIDevice.current.systemVersion, "private": true,
          "suite": FileManager.default.fileExists(atPath: bundled("web/suite/index.js").path), "system": UIDevice.current.userInterfaceIdiom == .pad ? "ipados" : "ios",
          "isDefault": true] // Only apps that Apple has given leave to can be the default browser, so it isn't offered yet.
     }

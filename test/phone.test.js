@@ -150,6 +150,35 @@ test('nothing overflows on a small phone with large text', async () => {
   } finally { await p.close(); }
 });
 
+test('the bar fits every phone, at any text size, in every language', async () => {
+  await Promise.all(['en-US', 'es-ES', 'hi-IN'].map(async (locale) => {
+    const p = await phone({ kept: known, locale, boot: { scale: 1.3 } });
+    try {
+      assert.equal(await p.page.evaluate(() => getComputedStyle(document.documentElement).fontSize), '20.8px', 'the phone’s text size is followed');
+      const wrong = [];
+      for (const width of [320, 360, 376, 384, 393, 412, 430]) {
+        await p.page.setViewportSize({ width, height: 850 });
+        for (const scale of [0.85, 1, 1.15, 1.3, 2]) {
+          await p.say('dark', { dark: true, scale });
+          const got = await p.page.evaluate(() => ({ over: [...document.querySelectorAll('html, body, #home, #bar, #bar .buttons')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.id || e.className || e.tagName), out: [...document.querySelectorAll('#bar button')].filter((b) => b.checkVisibility() && b.getBoundingClientRect().right > innerWidth).length, cut: [...document.querySelectorAll('.shelf span')].filter((e) => getComputedStyle(e).position !== 'absolute' && e.scrollWidth > e.clientWidth).map((e) => e.textContent) }));
+          if (got.over.length || got.out || got.cut.length) wrong.push([width, scale, got]);
+        }
+      }
+      assert.deepEqual(wrong, [], locale);
+    } finally { await p.close(); }
+  }));
+});
+
+test('a page the phone couldn’t open says so, and never leaves an empty screen', async () => {
+  const p = await phone({ kept: known });
+  try {
+    await p.say('asked', { text: 'https://a.example/' }); const id = await p.opened('https://a.example/');
+    await p.say('failed', { id, url: 'https://a.example/', why: 'other', http: '' });
+    await shown(p, 'The page couldn’t be opened');
+    assert.ok(p.last('none'));
+  } finally { await p.close(); }
+});
+
 test('notes are locked, covered and put away', async () => {
   let yes = false; let asked = 0;
   const p = await phone({ kept: { ...known }, answers: { confirm: () => { asked++; return yes; } } });

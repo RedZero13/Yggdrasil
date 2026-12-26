@@ -104,7 +104,7 @@ class MainActivity : Activity() {
     private fun startFace() {
         face.setBackgroundColor(Color.TRANSPARENT)
         face.overScrollMode = View.OVER_SCROLL_NEVER
-        face.settings.apply { javaScriptEnabled = true; domStorageEnabled = false; allowFileAccess = false; allowContentAccess = false; blockNetworkLoads = false; mediaPlaybackRequiresUserGesture = false; saveFormData = false }
+        face.settings.apply { textZoom = 100 /* The interface grows everything with the phone's text size itself, so it knows what still fits. */; javaScriptEnabled = true; domStorageEnabled = false; allowFileAccess = false; allowContentAccess = false; blockNetworkLoads = false; mediaPlaybackRequiresUserGesture = false; saveFormData = false }
         // Nothing but our own files can load here, whatever the interface is made to ask for.
         face.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest) = if (r.url.host == Page.FACE && r.url.scheme == "https") files.face(r) else Files.none()
@@ -183,10 +183,14 @@ class MainActivity : Activity() {
                 "leave" -> moveTaskToBack(true)
                 else -> sorry("unknown")
             }
-        } catch (err: Exception) { Log.w("Yggdrasil", "${m.optString("do")} failed", err); sorry(err.message ?: "failed") }
+        } catch (err: Exception) { 
+            Log.w("Yggdrasil", "${m.optString("do")} failed", err); sorry(err.message ?: "failed")
+            // Never a blank screen without a word.
+            if (m.optString("do") in setOf("open", "show", "go")) tell("failed") { put("id", id); put("url", m.optString("url").ifEmpty { page?.url ?: "" }); put("why", "other"); put("http", "") }
+        }
     }
 
-    private fun boot() = JSONObject().put("kept", JSONObject(keep.all() as Map<*, *>)).put("dark", dark()).put("version", BuildConfig.VERSION_NAME).put("device", Build.MODEL).put("engine", WebViewCompat.getCurrentWebViewPackage(this)?.versionName ?: "")
+    private fun boot() = JSONObject().put("kept", JSONObject(keep.all() as Map<*, *>)).put("dark", dark()).put("scale", resources.configuration.fontScale.toDouble()).put("version", BuildConfig.VERSION_NAME).put("device", Build.MODEL).put("engine", WebViewCompat.getCurrentWebViewPackage(this)?.versionName ?: "")
         .put("private", many()).put("suite", assets.list("web/suite")?.isNotEmpty() == true).put("isDefault", isDefault()).also { root.requestApplyInsets() }
 
     private fun wish(m: JSONObject) {
@@ -407,7 +411,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() = back()
 
     private fun dark() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); tell("dark") { put("dark", dark()) }; open.values.forEach { it.wish() } }
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); tell("dark") { put("dark", dark()); put("scale", c.fontScale.toDouble()) }; open.values.forEach { it.wish() } }
     override fun onPause() { super.onPause(); tell("away"); shown?.view?.onPause(); CookieManager.getInstance().flush() }
     override fun onResume() { super.onResume(); shown?.view?.onResume(); tell("here") { put("isDefault", isDefault()) } }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_BACKGROUND) rest(1) }

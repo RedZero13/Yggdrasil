@@ -143,6 +143,24 @@ await check('another app can hand it a link', async () => {
   sh('am', 'start', '-a', 'android.intent.action.VIEW', '-d', `${site}/second`, '-p', APP);
   await until(() => run(`${site}/second`, 'document.title === "Second"'), 'the link opened');
 });
+await check('an app that came with the browser opens, loads its files and is answered', async () => {
+  await press('Home'); await touch(`[...document.querySelectorAll('#home button.open')].find((b) => b.textContent === 'Try')`, 'the app');
+  const at = 'https://try.apps.yggdrasil.invalid/';
+  await until(() => run(at, 'document.getElementById("said").textContent.startsWith("Answer:")'), 'the app was answered');
+  assert.deepEqual(JSON.parse((await run(at, 'document.getElementById("said").textContent')).slice(8)), { re: 1, got: { ok: { app: 'try', said: 'hello' } } });
+  assert.equal(await face('document.querySelector(".pill .address").textContent'), 'Try');
+  await wait(500); picture('11-app'); await press('Tabs'); await press('Close Try'); await until(() => face('/^Try was closed/.test(document.querySelector("#toasts p")?.textContent)'), 'it’s called by its name');
+  while (await face('document.querySelectorAll("dialog[open]").length')) { back(); await wait(400); }
+});
+await check('nothing moves sideways on a smaller screen with larger text', async () => {
+  const before = sh('wm', 'density');
+  sh('wm', 'density', '460'); sh('settings', 'put', 'system', 'font_scale', '1.3'); await wait(1500);
+  if (await face('document.querySelector("#home").hidden')) await press('Home');
+  await until(() => face('getComputedStyle(document.documentElement).fontSize === "20.8px"'), 'the text grew once'); picture('12-large');
+  sh('input', 'swipe', '900', '1200', '150', '1200', '200'); await wait(700); picture('13-swiped');
+  assert.deepEqual(await face('[scrollX, visualViewport.offsetLeft, visualViewport.scale, document.documentElement.scrollWidth - innerWidth]'), [0, 0, 1, 0]);
+  sh('wm', 'density', /Override/.test(before) ? /Override density: (\d+)/.exec(before)[1] : 'reset'); sh('settings', 'put', 'system', 'font_scale', '1.0'); await wait(1500);
+});
 await check('nothing is lost when Android closes the app', async () => {
   await wait(1200); sh('input', 'keyevent', '3'); await wait(1000); sh('am', 'force-stop', APP); await wait(500);
   await start(); await until(() => run(`${site}/second`, 'document.title === "Second"'), 'the tab came back');

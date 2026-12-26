@@ -1,7 +1,6 @@
-import { hostOf } from '/shared/url.js';
 import { articleCode, articlePage, readingCode, readingCss } from '/shared/reading.js';
 import { ask, tell, on } from './native.js';
-import { changed, history, isApple, keepIcon, isOurs, resolve, settings, suite, sync, tabsFile } from './state.js';
+import { changed, history, isApple, keepIcon, isOurs, nameOf, resolve, settings, suite, sync, tabsFile } from './state.js';
 import { closeAll, question, toast } from './sheet.js';
 
 const READ = 'https://read.yggdrasil.invalid/';
@@ -63,7 +62,7 @@ export function close(id, quiet = false) {
   if (t.private && !tabs.list.some((x) => x.private)) { tell('clearPrivate'); suite.clearPrivate?.(); }
   if (!tabs.list.length) tabs.list.push(fresh());
   if (tabs.current === id) show((find(t.from) ?? tabs.list[Math.min(at, tabs.list.length - 1)]).id); else keep();
-  if (!quiet && !t.private && t.url) toast(`${t.title || hostOf(addressOf(t))} was closed.`, 'Undo', () => { t.url = addressOf(t); t.source = undefined; tabs.list.splice(at, 0, t); show(t.id); });
+  if (!quiet && !t.private && t.url) toast(`${t.title || nameOf(addressOf(t))} was closed.`, 'Undo', () => { t.url = addressOf(t); t.source = undefined; tabs.list.splice(at, 0, t); show(t.id); });
 }
 export function closeMany(isPrivate) { for (const t of tabs.list.filter((x) => !!x.private === isPrivate)) close(t.id, true); }
 

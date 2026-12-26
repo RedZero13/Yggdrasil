@@ -26,6 +26,8 @@ class Page(private val home: MainActivity, val id: String, val isPrivate: Boolea
     private var insecureOk = HashSet<String>()
     /** Whether it shows an app that came with the browser. Only those can load their files or talk to the interface. */
     @Volatile var trusted = false; private set
+    /** What runs in a site's pages before its own scripts. Made here, above init, which already fills it. */
+    private val scripts = HashMap<String, ScriptHandler>()
 
     init {
         if (isPrivate) WebViewCompat.setProfile(view, PRIVATE)
@@ -79,7 +81,6 @@ class Page(private val home: MainActivity, val id: String, val isPrivate: Boolea
 
     // ── Scripts that run before a site's own ──
 
-    private val scripts = HashMap<String, ScriptHandler>()
     /** Has to be done before the page is asked for. */
     private fun arm(host: String) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) || host.isEmpty()) return

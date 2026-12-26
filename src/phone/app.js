@@ -13,6 +13,9 @@ const root = document.documentElement;
 const bar = document.getElementById('bar');
 const trouble = document.getElementById('trouble');
 let dark = boot.dark;
+/** Sizes are in rem, so everything grows with the phone's own text size, and the layout knows it did. */
+const sized = (scale) => { root.style.fontSize = scale && scale !== 1 ? `${Math.min(Math.max(scale, .8), 2.5) * 100}%` : ''; };
+sized(boot.scale);
 
 function dress() {
   const s = settings.all();
@@ -151,7 +154,7 @@ function draw() { dress(); drawBar(); drawTrouble(); drawHome(); redraw(); }
 
 // ── The phone ──
 
-on('dark', (m) => { dark = m.dark; draw(); });
+on('dark', (m) => { dark = m.dark; sized(m.scale); draw(); });
 on('insets', (m) => {
   for (const side of ['top', 'left', 'right']) root.style.setProperty(`--in-${side}`, `${m[side]}px`);
   root.style.setProperty('--in-bottom', `${m.keys ? 0 : m.bottom}px`);
