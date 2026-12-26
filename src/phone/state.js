@@ -48,14 +48,14 @@ export const settings = {
   all: () => ({ ...DEFAULTS, ...settingsFile.data }),
 };
 /** Settings that only a phone has. */
-export const own = file('own', { askNotes: true, safe: true, darken: false, zoom: 100, welcomed: false });
+export const own = file('own', { askNotes: true, safe: true, darken: false, zoom: 100, tuck: true, welcomed: false });
 export function setOwn(k, v) { own.data[k] = v; own.save(); apply(); changed(); }
 
 /** Tells the app's own code what it needs to know while pages load. */
 export function apply() {
   tell('wishes', {
     shields: settings.get('shields.enabled'), off: sites.data.off, groups: [...['ads', 'trackers', 'annoyances'].filter((g) => settings.get(`shields.${g}`)), ...(settings.get('ai.show') ? [] : ['ai'])],
-    https: settings.get('shields.https'), tracking: settings.get('shields.params') ? TRACKING_NAMES : '', theme: settings.get('look.theme'), safe: own.data.safe, danger: settings.get('shields.danger'), darken: own.data.darken, zoom: own.data.zoom,
+    https: settings.get('shields.https'), tracking: settings.get('shields.params') ? TRACKING_NAMES : '', theme: settings.get('look.theme'), safe: own.data.safe, danger: settings.get('shields.danger'), darken: own.data.darken, zoom: own.data.zoom, tuck: own.data.tuck,
   });
 }
 

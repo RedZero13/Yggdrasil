@@ -1,6 +1,7 @@
 package world.terratalesmedia.yggdrasil
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.SearchManager
@@ -11,6 +12,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Insets
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +26,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.webkit.*
 import android.widget.Button
 import android.widget.FrameLayout
@@ -77,6 +81,13 @@ class MainActivity : Activity() {
         root = FrameLayout(this).apply { addView(pages, MATCH_PARENT, MATCH_PARENT); addView(face, MATCH_PARENT, MATCH_PARENT) }
         setContentView(root)
         root.setOnApplyWindowInsetsListener { _, i -> place(); tellInsets(i); i }
+        // The bar already keeps pages clear of the phone's own edges. Told of them as well, sites would leave the same room twice.
+        pages.setOnApplyWindowInsetsListener { _, i ->
+            val low = if (spread) lowest(i) else 0
+            WindowInsets.Builder(i).setDisplayCutout(null).setInsets(WindowInsets.Type.displayCutout(), Insets.NONE).setInsets(WindowInsets.Type.ime(), Insets.NONE)
+                .setInsets(WindowInsets.Type.systemBars(), Insets.of(0, 0, 0, (i.getInsets(WindowInsets.Type.systemBars()).bottom - low).takeIf { spread } ?: 0)).build()
+        }
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now === face) tuck(false) } // Someone on a keyboard has reached the bar.
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         if (many()) ProfileStore.getInstance().run { if (Page.PRIVATE in allProfileNames) try { deleteProfile(Page.PRIVATE) } catch (_: Exception) { /* still in use */ } }
         ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(object : ServiceWorkerClientCompat() {
@@ -150,13 +161,13 @@ class MainActivity : Activity() {
                 "secret" -> { secret = m.getBoolean("on"); private(shown?.isPrivate == true) }
                 "http" -> thread { try { done(http(m)) } catch (err: Exception) { sorry(err.message ?: "failed") } }
                 "wishes" -> { wish(m); done() }
-                "layout" -> { top = dp(m.getDouble("top")); bottom = dp(m.getDouble("bottom")); place() }
+                "layout" -> { val was = bottom; top = dp(m.getDouble("top")); bottom = dp(m.getDouble("bottom")); if (bottom != was) settle() /* It has something to say. */; place() }
                 "cover" -> { docked = m.optBoolean("dock"); cover(m.getBoolean("on")) }
                 "ready" -> { Log.i("Yggdrasil", "Interface ready in ${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()} ms"); reportFullyDrawn() }
                 "bars" -> window.insetsController?.setSystemBarsAppearance(if (m.getBoolean("light")) LIGHT else 0, LIGHT)
                 "open" -> { show(at(id, m.optBoolean("private")).also { p -> m.optString("url").takeIf { it.isNotEmpty() }?.let(p::go) }, m.optBoolean("behind")); done() }
                 "show" -> { show(wake(id, m.optBoolean("private"), m.optString("url")), false); done() }
-                "none" -> { shown = null; pages.visibility = View.INVISIBLE; private(false) }
+                "none" -> { settle(); shown = null; pages.visibility = View.INVISIBLE; private(false) }
                 "close" -> close(id)
                 "go" -> page?.go(m.getString("url"))
                 "http-ok" -> page?.allowHttp(m.getString("url"))
@@ -200,6 +211,7 @@ class MainActivity : Activity() {
         shields.choose(m.optBoolean("shields", true), list("off"), list("groups"))
         dangers.on = m.optBoolean("danger", true)
         tracking = m.optString("tracking").takeIf { it.isNotEmpty() }?.let { Regex(it, RegexOption.IGNORE_CASE) }
+        if (!m.optBoolean("tuck", true)) settle()
         open.values.forEach { it.wish(); it.rearm() }
     }
     /** The address without the parts that only follow people around, or null if it had none. */
@@ -249,6 +261,7 @@ class MainActivity : Activity() {
         if (p.view.parent == null) pages.addView(p.view, MATCH_PARENT, MATCH_PARENT)
         if (behind) { p.view.visibility = View.GONE; return }
         shown?.takeIf { it !== p }?.view?.apply { visibility = View.GONE; onPause() }
+        if (shown !== p) settle()
         shown = p; open[p.id] // Marks it as just used.
         p.view.visibility = View.VISIBLE; p.view.onResume(); pages.visibility = View.VISIBLE
         private(p.isPrivate)
@@ -297,7 +310,7 @@ class MainActivity : Activity() {
         val i = insets() ?: return
         val keys = root.rootWindowInsets.getInsets(WindowInsets.Type.ime()).bottom
         val p = pages.layoutParams as FrameLayout.LayoutParams
-        val (l, t, r, b) = listOf(i.left, i.top + top, i.right, if (docked && keys > 0) keys + bottom else maxOf(i.bottom + bottom, if (covered) 0 else keys))
+        val (l, t, r, b) = listOf(i.left, i.top + top, i.right, if (docked && keys > 0) keys + bottom else maxOf(if (spread) lowest(root.rootWindowInsets) else i.bottom + bottom, if (covered) 0 else keys))
         if (p.leftMargin != l || p.topMargin != t || p.rightMargin != r || p.bottomMargin != b) { p.setMargins(l, t, r, b); pages.layoutParams = p }
         val f = face.layoutParams as FrameLayout.LayoutParams
         val typing = if (covered) keys else 0
@@ -307,8 +320,56 @@ class MainActivity : Activity() {
         val i = w.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()); val d = resources.displayMetrics.density
         tell("insets") { put("top", i.top / d); put("bottom", i.bottom / d); put("left", i.left / d); put("right", i.right / d); put("keys", w.isVisible(WindowInsets.Type.ime())) }
     }
+
+    // ── The bar steps aside while someone scrolls down ──
+
+    private var tucked = false; private var spread = false // Out of the way, and whether pages have its room. They keep it until it's back.
+    private var ran = 0; private var calm = 0L; private var slide: ValueAnimator? = null
+    /** Buttons for back and home keep their strip. A line to swipe on lies over the page. */
+    private fun lowest(w: WindowInsets) = w.getInsets(WindowInsets.Type.tappableElement()).bottom
+    fun arriving(p: Page) { if (p === shown) tuck(false) }
+    fun scrolled(p: Page, y: Int, was: Int) {
+        if (p !== shown || covered) return
+        if (y <= 0) { tuck(false); return }
+        if (android.os.SystemClock.uptimeMillis() < calm) { ran = 0; return } // The page is finding its place at its new height, which isn't someone scrolling.
+        val by = y - was
+        ran = if ((by > 0) == (ran > 0)) ran + by else by
+        if (ran > dp(24.0)) tuck(true) else if (ran < -dp(24.0)) tuck(false)
+    }
+    private fun mayTuck() = wishes.optBoolean("tuck", true) && top == 0 && bottom > 0 && !docked && !getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled &&
+        shown?.let { it.length() - it.view.height > 3 * bottom } == true // On a page barely longer than the screen it would only flicker.
+    fun tuck(on: Boolean) {
+        if (on == tucked || (on && !mayTuck())) return
+        tucked = on; ran = 0; calm = android.os.SystemClock.uptimeMillis() + 400
+        val from = pages.clipBounds?.bottom ?: pages.height
+        slide?.cancel()
+        if (on) { spread = true; place(); pages.requestApplyInsets() }
+        val i = insets() ?: return settle()
+        val to = root.height - i.top - top - if (on) lowest(root.rootWindowInsets) else i.bottom + bottom
+        pages.clipBounds = Rect(0, 0, pages.width, from)
+        slide = ValueAnimator.ofInt(from, to).apply {
+            duration = 180
+            addUpdateListener { pages.clipBounds = Rect(0, 0, root.width, it.animatedValue as Int) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var stopped = false
+                override fun onAnimationCancel(a: android.animation.Animator) { stopped = true }
+                override fun onAnimationEnd(a: android.animation.Animator) { if (stopped) return; slide = null; if (tucked) pages.clipBounds = null else settle() }
+            })
+            start()
+        }
+    }
+    /** The bar is back at once. */
+    private fun settle() {
+        slide?.cancel(); slide = null; ran = 0
+        pages.clipBounds = null
+        if (!tucked && !spread) return
+        tucked = false; spread = false; calm = android.os.SystemClock.uptimeMillis() + 400
+        place(); pages.requestApplyInsets()
+    }
+
     private fun cover(on: Boolean) {
         covered = on
+        settle()
         (if (on) face else pages).bringToFront()
         // A screen reader must not wander into what's behind a panel.
         pages.importantForAccessibility = if (on) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO

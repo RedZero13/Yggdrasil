@@ -96,6 +96,19 @@ final class UITests: XCTestCase {
         go("http://localhost:8123/long")
         see(says("Paragraph 1"))
 
+        // On a phone the bar steps aside while scrolling down, and scrolling up brings it back.
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let page = web.element(boundBy: 0).frame.width > 0 ? app.windows.firstMatch : app
+            func drag(_ a: Double, _ b: Double) { page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: a)).press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: b))) }
+            let tall = { [self] in web.allElementsBoundByIndex.map(\.frame).filter { $0.minY > 10 }.map(\.height).max() ?? 0 }
+            let first = tall()
+            drag(0.7, 0.3); sleep(2)
+            look("9b tucked")
+            XCTAssertGreaterThan(tall(), first + 40, "the page has the bar's room")
+            drag(0.4, 0.7); sleep(2)
+            XCTAssertEqual(tall(), first, accuracy: 1, "the bar is back")
+        }
+
         // It all comes back.
         app.terminate()
         app.launch()

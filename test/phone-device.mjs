@@ -23,6 +23,7 @@ const sync = keeper(dir, {});
 const PAGES = {
   '/': '<!doctype html><title>Harbour</title><meta name="viewport" content="width=device-width"><h1>Harbour</h1><p><a id="on" href="/second" style="display:block;padding:40px;background:#cde">Second page</a><div class="ad-banner-300x250" id="ad" style="height:90px">Advert</div><script src="https://securepubads.g.doubleclick.net/tag/js/gpt.js"></script><script>document.cookie="seen=yes;path=/";localStorage.seen="yes"</script>',
   '/second': '<!doctype html><title>Second</title><meta name="viewport" content="width=device-width"><h1>Second</h1>',
+  '/tall': `<!doctype html><title>Tall</title><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#123;color:#fff}nav{position:fixed;inset:auto 0 0;background:#950;padding:12px}header{height:100vh;background:#246}</style><header>Top</header><b>Some words</b>${'<p>One more line of a long page.</p>'.repeat(200)}<nav>Fixed to the bottom</nav>`,
   '/story': `<!doctype html><title>The long tide</title><meta name="viewport" content="width=device-width"><nav>Menu</nav><article><h1>The long tide</h1>${'<p>The sea came up the lane at four in the morning, slowly, as if it had been asked to and was in no hurry to refuse. By the time the bell rang there was nobody left to hear it.</p>'.repeat(12)}</article>`,
 };
 const seen = [];
@@ -124,6 +125,26 @@ await check('a finger on a link reaches the page, and back returns', async () =>
 await check('panels come in front of the page, and back closes them', async () => {
   await press('Menu'); await open(1); await wait(500); picture('5-menu'); back(); await open(0);
   await press('Tabs'); await open(1); await wait(500); picture('6-tabs'); back(); await open(0);
+});
+await check('the bar steps aside while scrolling down, and scrolling up brings it back', async () => {
+  await type(`localhost:${port}/tall`); enter(); await until(() => run(site, 'document.title === "Tall"'), 'the tall page'); await open(0); await wait(700);
+  const tall = () => run(site, 'innerHeight');
+  const swipe = (from, to) => sh('input', 'swipe', '500', String(from), '500', String(to), '300');
+  const first = await tall();
+  const width = () => run(site, '(() => { const r = new Range(); r.selectNodeContents(document.querySelector("b")); return Math.round(r.getBoundingClientRect().width); })()');
+  const usual = await width();
+  swipe(1500, 700); await until(async () => (await tall()) >= first + 50, 'the page has the bar’s room'); await wait(900); picture('14-tucked');
+  assert.ok((await tall()) >= first + 50, 'it stays away'); const at = await run(site, 'scrollY');
+  swipe(1500, 700); await wait(1200); assert.ok((await run(site, 'scrollY')) > at, 'it went on scrolling'); assert.ok((await tall()) >= first + 50, 'and stayed away');
+  swipe(900, 1300); await until(async () => (await tall()) === first, 'the bar is back'); await wait(900); picture('15-back');
+  assert.equal(await tall(), first, 'it stays');
+  swipe(1500, 700); await until(async () => (await tall()) >= first + 50, 'away again');
+  for (let i = 0; i < 6; i++) swipe(500, 1700);
+  await until(async () => (await run(site, 'scrollY')) === 0 && (await tall()) === first, 'at the top it’s always there');
+  // A phone set to slightly larger text gets the same pages as in Chrome. One set to large gets larger text.
+  sh('settings', 'put', 'system', 'font_scale', '1.15'); await wait(1500); assert.equal(await width(), usual, 'sites keep their layout');
+  sh('settings', 'put', 'system', 'font_scale', '1.5'); await until(async () => (await width()) > usual * 1.3, 'large text is respected');
+  sh('settings', 'put', 'system', 'font_scale', '1.0'); await until(async () => (await width()) === usual, 'as before');
 });
 await check('reading mode', async () => {
   await type(`localhost:${port}/story`); enter(); await until(() => run(site, 'document.title === "The long tide"'), 'the story');

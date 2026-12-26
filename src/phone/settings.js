@@ -3,7 +3,7 @@ import { SCHEMA } from '/shared/settings.js';
 import { MAKER, NAME, TAGLINE } from '/shared/about.js';
 import { ask, tell } from './native.js';
 import { boot, DEVICE, engines, history, isApple, own, setOwn, settings, sites, sync } from './state.js';
-import { question, row, sheet, toast } from './sheet.js';
+import { isWide, question, row, sheet, toast } from './sheet.js';
 
 /** One setting, drawn from the same description as on computers. */
 function control(key, { label, help } = {}) {
@@ -27,7 +27,7 @@ function control(key, { label, help } = {}) {
 
 const SECTIONS = {
   look: ['Appearance', 'palette', () => [control('look.language', { help: 'Yggdrasil’s own menus and screens. Sites and the apps that come with it stay as they are.' }), control('look.theme'), control('look.hue', { help: 'Tints the whole app.' }), control('look.tint'), control('look.frame', { help: 'The bar around the page, when the theme is light.' }), control('look.font'), control('look.contrast'), control('look.still'),
-    zoom(), isApple ? '' : control('darken', { label: 'Dark pages', help: 'When the phone is dark, darkens sites that have no dark look of their own.' })]],
+    isWide() ? '' : control('tuck', { label: 'Hide the bar while scrolling down', help: 'Scrolling up brings it back.' }), zoom(), isApple ? '' : control('darken', { label: 'Dark pages', help: 'When the phone is dark, darkens sites that have no dark look of their own.' })]],
   search: ['Search', 'search', () => [control('search.engine')]],
   shields: ['Shields', 'shield', () => [control('shields.enabled'), control('shields.ads'), control('shields.trackers'), control('shields.annoyances'), control('ai.show', { label: 'Show AI answers', help: 'Off hides AI answers and chat buttons on search engines and other sites.' }), control('shields.https'), control('shields.params'),
     control('shields.danger', { help: 'Phishing, scams and malware. The list is on your phone, so nobody learns which sites you open.' }),
@@ -39,7 +39,7 @@ const SECTIONS = {
 };
 function zoom() {
   const out = h('output', { for: 's-zoom' }, `${own.data.zoom}%`);
-  return h('div.setting.tall', h('div.with', h('span', h('span.label', { id: 's-zoom-l' }, 'Text size on pages'), h('span.help', 'On top of your phone’s own text size.')), out), h('input', { type: 'range', id: 's-zoom', 'aria-labelledby': 's-zoom-l', min: 50, max: 250, step: 10, value: own.data.zoom, oninput(e) { out.textContent = `${e.target.value}%`; setOwn('zoom', Number(e.target.value)); } }));
+  return h('div.setting.tall', h('div.with', h('span', h('span.label', { id: 's-zoom-l' }, 'Text size on pages'), !isApple && h('span.help', 'If your phone’s text is set to large, pages start from that.')), out), h('input', { type: 'range', id: 's-zoom', 'aria-labelledby': 's-zoom-l', min: 50, max: 250, step: 10, value: own.data.zoom, oninput(e) { out.textContent = `${e.target.value}%`; setOwn('zoom', Number(e.target.value)); } }));
 }
 function offList() {
   const box = h('div');

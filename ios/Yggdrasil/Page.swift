@@ -62,6 +62,10 @@ final class Page: NSObject {
         pull.addAction(UIAction { [weak self, weak pull] _ in self?.reload(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { pull?.endRefreshing() } }, for: .valueChanged)
         view.scrollView.refreshControl = pull
         watching = [
+            view.scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] s, c in
+                guard let self, let a = c.oldValue, let b = c.newValue, a.y != b.y, s.isDragging || s.isDecelerating || b.y <= 0 else { return }
+                self.home?.scrolled(self, b.y, by: b.y - a.y, room: s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
+            },
             view.observe(\.estimatedProgress) { [weak self] _, _ in self?.state() },
             view.observe(\.title) { [weak self] _, _ in self?.state() },
             view.observe(\.canGoBack) { [weak self] _, _ in self?.state() },
@@ -214,6 +218,7 @@ extension Page: WKNavigationDelegate {
     func webView(_ v: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { state() }
     func webView(_ v: WKWebView, didCommit n: WKNavigation!) {
         url = Address.outside(v.url)
+        home?.arriving(self)
         wentHttps = nil
         arrived = false
         state()

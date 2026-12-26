@@ -62,11 +62,15 @@ class Page(private val home: MainActivity, val id: String, val isPrivate: Boolea
         view.setDownloadListener { url, agent, disposition, mime, size -> home.saver.offer(this, url, agent, disposition, mime, size) }
         view.setFindListener { at, of, done -> if (done) tell("found") { put("at", if (of == 0) 0 else at + 1); put("of", of) } }
         view.setOnLongClickListener { held() }
+        view.setOnScrollChangeListener { _, _, y, _, was -> home.scrolled(this, y, was) }
     }
 
     private fun cookies() = if (isPrivate) ProfileStore.getInstance().getProfile(PRIVATE)!!.cookieManager else CookieManager.getInstance()
     fun cookieFor(url: String): String? = cookies().getCookie(url)
-    private fun zoom() = (home.resources.configuration.fontScale * home.wishes.optInt("zoom", 100)).toInt().coerceIn(50, 300)
+    /** Sites don't expect their text to grow by itself, and burst out of the side of the screen. Chrome leaves it alone too. Someone who has set theirs to large needs it more than the layout. */
+    private fun zoom() = ((home.resources.configuration.fontScale.takeIf { it >= 1.3f } ?: 1f) * home.wishes.optInt("zoom", 100)).toInt().coerceIn(50, 300)
+    /** How long the page is, in the screen's own dots. */
+    @Suppress("DEPRECATION") fun length() = (view.contentHeight * view.scale).toInt()
     fun agent(desktop: Boolean): String {
         // Without the markers for an embedded view, which make Google and others refuse to sign anyone in.
         val own = WebSettings.getDefaultUserAgent(home).replace("; wv)", ")").replace(Regex(" Version/[\\d.]+"), "").replace(Regex("; [^;)]* Build/[^;)]*"), "; K")
@@ -172,6 +176,7 @@ class Page(private val home: MainActivity, val id: String, val isPrivate: Boolea
 
         override fun onPageStarted(v: WebView, at: String, icon: Bitmap?) {
             if (at != "about:blank") url = at
+            home.arriving(this@Page)
             trusted = isApp(Uri.parse(at).host)
             state()
             // Reached by a redirect, or before the lists were read. Late is better than never, and it won't run twice.

@@ -10,6 +10,7 @@ final class Home: UIViewController {
     private let keep = Keep()
     private(set) var wishes: [String: Any] = [:]
     private var face: WKWebView!
+    private var tucked = false, ran = 0.0, calm = Date.distantPast
     private let pages = UIView()
     private let cover = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
     private var talking = false
@@ -106,7 +107,11 @@ final class Home: UIViewController {
             case "secret": secret = yes("on")
             case "http": Fetch.send(m) { got in DispatchQueue.main.async { switch got { case .success(let v): done(v); case .failure(let e): sorry(e.localizedDescription) } } }
             case "wishes": wish(m); done()
-            case "layout": top = m["top"] as? Double ?? 0; bottom = m["bottom"] as? Double ?? 0; place()
+            case "layout":
+                let was = bottom
+                top = m["top"] as? Double ?? 0; bottom = m["bottom"] as? Double ?? 0
+                if bottom != was { tucked = false } // It has something to say.
+                place()
             case "cover": docked = yes("dock"); cover(yes("on"))
             case "ready":
                 Shields.log.info("Interface ready")
@@ -114,7 +119,7 @@ final class Home: UIViewController {
             case "bars": light = yes("light"); setNeedsStatusBarAppearanceUpdate()
             case "open": let p = at(id, yes("private")); show(p, behind: yes("behind")); if !text("url").isEmpty { p.go(text("url")) }; done()
             case "show": show(wake(id, yes("private"), text("url")), behind: false); done()
-            case "none": shown = nil; pages.isHidden = true
+            case "none": tucked = false; shown = nil; pages.isHidden = true
             case "close": close(id)
             case "go": page?.go(text("url"))
             case "http-ok": page?.allowHttp(text("url"))
@@ -196,7 +201,7 @@ final class Home: UIViewController {
     private func show(_ p: Page, behind: Bool) {
         if p.view.superview == nil { p.view.frame = pages.bounds; p.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; pages.addSubview(p.view) }
         if behind { p.view.isHidden = p !== shown; rest(Home.keepOpen); return }
-        if shown !== p { shown?.view.isHidden = true }
+        if shown !== p { shown?.view.isHidden = true; tucked = false; place() }
         shown = p
         p.view.isHidden = false
         pages.isHidden = false
@@ -253,7 +258,7 @@ final class Home: UIViewController {
     override func viewSafeAreaInsetsDidChange() { super.viewSafeAreaInsetsDidChange(); place(); tellInsets() }
     private func place() {
         let i = view.safeAreaInsets, b = view.bounds
-        let low = docked && keys > 0 ? keys + bottom : i.bottom + bottom // WebKit makes room for the keyboard by itself.
+        let low = docked && keys > 0 ? keys + bottom : tucked ? 0 : i.bottom + bottom // WebKit makes room for the keyboard by itself.
         pages.frame = CGRect(x: i.left, y: i.top + top, width: b.width - i.left - i.right, height: max(0, b.height - i.top - top - low))
         face.frame = CGRect(x: 0, y: 0, width: b.width, height: b.height - (covered ? keys : 0))
     }
@@ -263,8 +268,25 @@ final class Home: UIViewController {
         if #available(iOS 26, *) { corner = max(0, view.edgeInsets(for: .safeArea(cornerAdaptation: .horizontal)).left - i.left) }
         tell("insets", ["top": i.top, "bottom": i.bottom, "left": i.left, "right": i.right, "keys": keys > 0, "corner": corner])
     }
+    // ── The bar steps aside while someone scrolls down ──
+
+    func scrolled(_ p: Page, _ y: Double, by: Double, room: Double) {
+        guard shown === p, !covered else { return }
+        if y <= 0 { tuck(false); return }
+        guard Date() > calm, y < room else { ran = 0; return } // The page finding its place, or bouncing at its end, isn't someone scrolling.
+        ran = (by > 0) == (ran > 0) ? ran + by : by
+        if ran > 24 { if room > 3 * bottom { tuck(true) } } else if ran < -24 { tuck(false) }
+    }
+    func arriving(_ p: Page) { if shown === p { tuck(false) } }
+    private func tuck(_ on: Bool) {
+        if on == tucked { return }
+        if on, wishes["tuck"] as? Bool == false || top > 0 || bottom <= 0 || docked || keys > 0 || UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning { return }
+        tucked = on; ran = 0; calm = Date() + 0.4
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.place() }
+    }
     private func cover(_ on: Bool) {
         covered = on
+        tucked = false
         view.bringSubviewToFront(on ? face : pages)
         pages.accessibilityElementsHidden = on // VoiceOver must not wander into what's behind a panel.
         if on { face.becomeFirstResponder() }
