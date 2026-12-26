@@ -6,6 +6,13 @@ final class UITests: XCTestCase {
     private var web: XCUIElementQuery { app.webViews }
 
     override func setUp() { continueAfterFailure = false }
+    override func tearDown() {
+        guard (testRun?.failureCount ?? 0) > 0 else { return }
+        look("0 where it stopped")
+        print("What was on the screen:\n" + app.debugDescription.prefix(12000))
+    }
+    /// Touches the place where it is. After a page changes process, the tests' own idea of what's in front can be out of date.
+    private func press(_ e: XCUIElement) { see(e).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
     private func look(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
     @discardableResult private func see(_ e: XCUIElement, _ why: String = "", _ s: Double = 30) -> XCUIElement { XCTAssertTrue(e.waitForExistence(timeout: s), "\(why) \(e)"); return e }
     private func says(_ text: String) -> XCUIElement { web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
@@ -33,7 +40,7 @@ final class UITests: XCTestCase {
         look("3 page")
 
         // A link that opens a tab of its own, and closing it.
-        see(web.links["Opens another"]).tap()
+        press(web.links["Opens another"])
         see(says("The other page"))
         look("4 second tab")
         if UIDevice.current.userInterfaceIdiom == .pad {
@@ -46,7 +53,7 @@ final class UITests: XCTestCase {
         see(app.alerts.staticTexts["Is this all right?"])
         app.alerts.buttons["OK"].tap()
         see(says("You said true"))
-        see(web.links["A file"]).tap()
+        press(web.links["A file"])
         see(web.buttons["Save"]).tap()
         see(says("tide.txt was saved to Files."))
 
