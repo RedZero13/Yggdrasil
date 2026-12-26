@@ -54,6 +54,18 @@ Filter lists compile in a worker into a cached binary, so later launches skip pa
 
 `share.js` answers when a page asks for a screen, window or tab. The page gets nothing but what was picked in our own interface, or in macOS's.
 
+## Devices
+
+`devices.js` answers when a page asks for a USB, HID, serial or Bluetooth device. Electron hands it what's connected, the person picks, and the page gets that one. What was picked is kept in memory by session and origin, and `setDevicePermissionHandler` checks it on every use. Only the page itself may ask, not a frame from elsewhere, and only while it's on screen.
+
+## Notes
+
+`src/shared/notes.js` has the rules, `src/main/notes.js` keeps them in a vault of its own (the same kind as passwords). What the interface lists never includes the text of a memo; it's fetched when asked for. The phone locks them with a key in its keystore.
+
+## Languages
+
+English in the code is the source. `src/shared/lang/*.json` maps what the English says to another language, with `{0}` where something goes in. `src/ui/language.js` watches the interface and replaces words before they're painted, so no screen has to know about languages. Menus go through `sayMenu`. What people and sites wrote is marked `translate="no"`. To add a language, add its file and its line in `INTERFACE`; what's missing stays in English.
+
 ## Sites that keep running
 
 `stay.js` keeps chosen sites alive in hidden views after their tab closes, because Electron has no web push.

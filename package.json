@@ -1,7 +1,7 @@
 {
   "name": "yggdrasil",
   "productName": "Yggdrasil",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Yggdrasil, connecting to the worlds. A private, efficient Chromium browser with a command centre for a home screen.",
   "license": "MPL-2.0",
   "type": "module",
@@ -29,7 +29,7 @@
   "scripts": {
     "start": "electron .",
     "test": "npm run test:unit && node --test --test-concurrency=2 --test-timeout=300000 \"test/e2e-*.test.js\"",
-    "test:unit": "node --test test/unit.test.js test/passwords.test.js test/extensions.test.js test/shared.test.js test/import.test.js test/webapps.test.js test/sync.test.js test/dnr.test.js test/languages.test.js",
+    "test:unit": "node --test test/unit.test.js test/passwords.test.js test/extensions.test.js test/shared.test.js test/import.test.js test/webapps.test.js test/sync.test.js test/dnr.test.js test/languages.test.js test/notes.test.js",
     "lint": "eslint .",
     "smoke": "node scripts/smoke.mjs",
     "filters": "node scripts/update-filters.mjs",

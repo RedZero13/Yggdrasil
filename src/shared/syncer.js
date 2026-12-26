@@ -1,6 +1,7 @@
 // Keeping devices in step. The same on computers and phones, which each add where the file is kept and where the code is locked away.
 import { changes, joinTexts, keysFrom, mark, merge, newCode, readPairing, seal, unseal } from './sync.js';
 import { isValid } from './settings.js';
+import * as notes from './notes.js';
 import { tidyCard, tidyPerson } from './forms.js';
 
 export const MINUTE = 60_000;
@@ -67,7 +68,22 @@ function kinds(b, sync) {
     bookmarks: { prefix: 'mark:', ...list('bookmarks', 'mark:', ({ title, at, home, folder }) => ({ title, at, home, ...(folder && { folder }) }), (url, v) => web(url) && tidyMark({ ...v, url })) },
     later: { prefix: 'later:', on: 'bookmarks', ...list('later', 'later:', ({ title, at }) => ({ title, at }), (url, v) => web(url) && { url, title: str(v.title, 300) || url, at: Number(v.at) || Date.now() }) },
     tasks: { prefix: 'task:', ...list('tasks', 'task:', ({ text, due, done }) => ({ text, due: due ?? null, done: !!done }), (id, v) => str(v.text) && { id, text: str(v.text, 500), due: Number.isFinite(v.due) ? v.due : null, done: !!v.done }) },
-    note: { prefix: 'note', on: 'tasks', here: () => (saved.data.note ? [['note', { v: saved.data.note }]] : []), take: (_k, v) => { saved.data.note = str(v, 500_000); } },
+    note: { prefix: 'note', on: 'tasks', here: () => (saved.data.note ? [['note', { v: saved.data.note }]] : []), take: (_k, v) => { saved.data.note = str(v, 500_000); }, join: (a, b) => joinTexts(a, b) },
+    notes: {
+      prefix: 'memo:',
+      ready: () => sync.safe && !!b.notes?.vault.isOpen,
+      // As with passwords, nothing about what was written is noted outside the vault.
+      here: () => b.notes.items.map((n) => [`memo:${n.id}`, { v: n, m: String(n.changed) }]),
+      mark: (v) => String(v.changed),
+      take: (key, v) => {
+        const id = key.slice(5);
+        const n = v && notes.tidy(v);
+        if (v && n?.id !== id) return;
+        b.notes.items = [...b.notes.items.filter((x) => x.id !== id), ...(n ? [n] : [])];
+      },
+      done: () => b.notes.vault.changed(),
+      join: (a, b) => notes.join(a, b),
+    },
     settings: {
       prefix: 'set:',
       here: () => Object.entries(settings.store.data).filter(([k]) => SHARED.test(k)).map(([k, v]) => [`set:${k}`, { v }]),
@@ -133,7 +149,7 @@ function kinds(b, sync) {
       here: () => [[`tabs:${sync.device}`, { v: sync.openTabs() }]],
       take: () => {},
     },
-    apps: { prefix: 'app:', here: () => b.suite.shares?.() ?? [], take: (key, v) => b.suite.takes?.(key, v), done: () => b.suite.took?.() },
+    apps: { prefix: 'app:', ready: () => b.suite.ready ?? true, join: (x, y, key) => b.suite.join?.(key, x, y), here: () => b.suite.shares?.() ?? [], take: (key, v) => b.suite.takes?.(key, v), done: () => b.suite.took?.() },
   };
 }
 
@@ -226,6 +242,7 @@ export class Syncer {
     this.tell();
     const { place } = this;
     if (this.wants('passwords') && this.browser.passwords.vault.exists) await this.browser.passwords.vault.open().catch(() => {});
+    if (this.wants('notes') && this.browser.notes?.vault.exists) await this.browser.notes.vault.open().catch(() => {});
     for (let i = 0; i < 6; i++) {
       const { data, tag } = await place.get();
       let remote = { items: {} };
@@ -255,9 +272,13 @@ export class Syncer {
     const here = look();
     const by = this.device;
     const mine = changes(here, seen, { by, remote, handled: (k) => !!kindOf(k), still: (k) => kindOf(k).still?.(k) ?? false });
-    // A note changed in two places is joined, not chosen.
-    const [a, b, old] = [mine.items.note, remote.items.note, seen?.note];
-    if (a?.v && b?.v && a.v !== b.v && b.at !== old?.at && a.at !== old?.at) mine.items.note = { at: Math.max(Date.now(), b.at + 1), by, v: joinTexts(b.v, a.v) };
+    // Writing changed in two places is joined, not chosen.
+    for (const [k, a] of Object.entries(mine.items)) {
+      const { join } = kindOf(k) ?? {};
+      const [b, old] = [remote.items[k], seen?.[k]];
+      const v = join && a.v && b?.v && mark(a.v) !== mark(b.v) && b.at !== old?.at && a.at !== old?.at && join(b.v, a.v, k);
+      if (v) mine.items[k] = { at: Math.max(Date.now(), b.at + 1), by, v };
+    }
     const doc = merge(remote, mine);
     for (const [k, x] of Object.entries(doc.items)) if (k.startsWith('visit:') && (x.v?.at ?? x.at) < Date.now() - 1.5 * VISITS[0]) delete doc.items[k];
     doc.items[`device:${by}`] = this.introduce(remote.items[`device:${by}`]);

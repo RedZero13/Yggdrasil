@@ -1,5 +1,6 @@
 // The single source of truth for preferences: defaults, validation and the Settings page all come from here.
 import { ENGINES } from './engines.js';
+import { INTERFACE } from './language.js';
 import { TARGETS, languageName } from './languages.js';
 
 export const HOME_MODULES = ['launch', 'updates', 'tasks', 'later', 'note', 'focus', 'clocks', 'shields', 'open', 'recent'];
@@ -17,6 +18,7 @@ export const BAR_BUTTONS = [
   ['updates', 'open.updates', 'bell', 'Updates'],
   ['downloads', 'open.downloads', 'download', 'Downloads'],
   ['passwords', 'open.passwords', 'key-round', 'Passwords'],
+  ['notes', 'open.notes', 'notebook-pen', 'Notes'],
   ['manager', 'open.manager', 'gauge', 'Task manager'],
   ['private', 'window.private', 'hat-glasses', 'New private window'],
   ['devtools', 'page.devtools', 'code', 'Developer tools'],
@@ -37,6 +39,7 @@ const opt = (...pairs) => pairs.map(([value, label]) => ({ value, label }));
 
 export const SECTIONS = [
   { id: 'look', title: 'Appearance', items: [
+    { key: 'look.language', type: 'choice', default: 'system', label: 'Language', help: 'Yggdrasil’s own menus and screens. Sites and the parts not yet translated stay as they are.', options: opt(['system', 'Match system'], ...INTERFACE) },
     { key: 'look.theme', type: 'choice', default: 'system', label: 'Theme', options: opt(['system', 'Match system'], ['light', 'Light'], ['dark', 'Dark']) },
     { key: 'look.hue', type: 'hue', default: 168, min: 0, max: 360, label: 'Colour', help: 'Tints the whole browser. A world with its own colour overrides this.' },
     { key: 'look.tint', type: 'range', default: 55, min: 0, max: 100, label: 'Tint strength' },
@@ -106,6 +109,7 @@ export const SECTIONS = [
     { key: 'privacy.gpc', type: 'toggle', default: true, label: 'Tell sites not to sell or share my data', help: 'Sends Global Privacy Control.' },
     { key: 'privacy.webrtc', type: 'toggle', default: true, label: 'Hide local IP addresses in calls' },
     { key: 'media.drm', type: 'toggle', default: false, label: 'Play protected video', help: 'Netflix, Spotify and similar services need Widevine, a closed-source module. Turning this on downloads it from Google, keeps it updated, and needs a restart.' },
+    { key: 'privacy.devices', type: 'toggle', default: true, label: 'Let sites ask for USB, Bluetooth and serial devices', help: 'A site only learns about the one you pick, and loses it when you quit.' },
     { key: 'privacy.dns', type: 'choice', default: 'automatic', label: 'Encrypted DNS', options: opt(['off', 'Off'], ['automatic', 'When available'], ['quad9', 'Quad9'], ['mullvad', 'Mullvad'], ['cloudflare', 'Cloudflare'], ['custom', 'Custom']) },
     { key: 'privacy.dnsUrl', type: 'line', default: '', label: 'Custom DNS server', placeholder: 'https://dns.example/dns-query', when: ['privacy.dns', 'custom'] },
   ] },
@@ -118,6 +122,9 @@ export const SECTIONS = [
     { key: 'forms.languages', type: 'line', default: '', label: 'Languages to check', placeholder: 'en-GB, hi, fr', help: 'On a Mac, macOS decides. Elsewhere English is built in, and other dictionaries are downloaded once from Google’s servers.', when: ['forms.spelling', true] },
     { key: 'passwords.lock', type: 'choice', default: 15, label: 'Lock after inactivity', help: 'With a master password or another manager. Passwords also lock when the screen does.', options: opt([5, '5 minutes'], [15, '15 minutes'], [60, '1 hour'], [0, 'When I quit']) },
   ] },
+  { id: 'notes', title: 'Notes', items: [
+    { key: 'notes.lock', type: 'choice', default: 15, label: 'Lock notes after inactivity', help: 'Once notes have a password of their own, which you set in Notes. They also lock when the screen does.', options: opt([1, '1 minute'], [5, '5 minutes'], [15, '15 minutes'], [60, '1 hour'], [0, 'When I quit']) },
+  ] },
   { id: 'sync', title: 'Sync', items: [
     { key: 'sync.bookmarks', type: 'toggle', default: true, label: 'Bookmarks and saved for later' },
     { key: 'sync.tasks', type: 'toggle', default: true, label: 'Tasks and the note' },
@@ -125,6 +132,7 @@ export const SECTIONS = [
     { key: 'sync.settings', type: 'toggle', default: true, label: 'Look, Home and reading settings', help: 'Privacy and security settings always stay with each device.' },
     { key: 'sync.apps', type: 'toggle', default: true, label: 'Reading places and lists from apps' },
     { key: 'sync.history', type: 'toggle', default: false, label: 'History', help: 'The last 60 days. Clearing it here clears it on your other devices too.' },
+    { key: 'sync.notes', type: 'toggle', default: false, label: 'Notes, memos and journal', help: 'Only while they’re unlocked. The password for them belongs to this computer. Other computers use their own, and phones their screen lock.' },
     { key: 'sync.passwords', type: 'toggle', default: false, label: 'Passwords, addresses and cards', help: 'Only between computers with a system keychain, and only while Yggdrasil keeps them.' },
   ] },
   { id: 'import', title: 'Import', items: [] },

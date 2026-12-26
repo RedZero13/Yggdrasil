@@ -13,7 +13,7 @@ const day = (t) => {
   return new Date(t).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 };
 const open = (url) => (e) => call('go', url, !(e.shiftKey));
-const row = (x, meta, ...tools) => h('div.row', h('button.link', { onclick: open(x.url), title: x.url }, favicon(x.icon, x.url), h('span.title', x.title || x.url), h('span.sub', hostname(x.url))), meta && h('span.num', meta), tools);
+const row = (x, meta, ...tools) => h('div.row', h('button.link', { onclick: open(x.url), title: x.url }, favicon(x.icon, x.url), h('span.title', { translate: 'no' }, x.title || x.url), h('span.sub', hostname(x.url))), meta && h('span.num', meta), tools);
 
 export function library() {
   let view = app.section.library ?? 'history';
@@ -56,7 +56,7 @@ export function library() {
         if (!name) return xs.map(line);
         const open = !!query || opened.has(name);
         const rows = h('div', { hidden: !open }, open ? xs.map(line) : '');
-        const head = h('button.folder', { 'aria-expanded': String(open), onclick: () => { if (opened.has(name)) opened.delete(name); else opened.add(name); const show = opened.has(name); head.setAttribute('aria-expanded', String(show)); rows.hidden = !show; rows.replaceChildren(...(show ? xs.map(line) : [])); } }, icon('chevron-right', 16), icon('folder-open', 18), h('span.title', name), h('span.num', String(xs.length)));
+        const head = h('button.folder', { 'aria-expanded': String(open), onclick: () => { if (opened.has(name)) opened.delete(name); else opened.add(name); const show = opened.has(name); head.setAttribute('aria-expanded', String(show)); rows.hidden = !show; rows.replaceChildren(...(show ? xs.map(line) : [])); } }, icon('chevron-right', 16), icon('folder-open', 18), h('span.title', { translate: 'no' }, name), h('span.num', String(xs.length)));
         return [head, rows];
       }), items.length ? '' : empty('Bookmark a page from the address bar, or import from another browser.'));
       tools.append(h('button', { onclick: () => call('command', 'open.import') }, 'Import'), h('button', { onclick: () => call('exportBookmarks') }, 'Export'));
@@ -75,7 +75,7 @@ export function library() {
         const live = d.state === 'progressing' || d.state === 'paused';
         const status = live ? `${d.state === 'paused' ? 'Paused, ' : ''}${bytes(d.got)}${d.size ? ` of ${bytes(d.size)}` : ''}` : words[d.state] || bytes(d.size || d.got);
         return h('div.row', { class: live ? 'meter' : '', style: live && d.size ? `--v:${d.got / d.size}` : '--v:0' },
-          h('button.link', { onclick: () => call('download', d.id, 'open'), disabled: d.state !== 'completed' }, h('span.fav', icon('download')), h('span.title', d.name), h('span.sub', hostname(d.url))), h('span.num', status),
+          h('button.link', { onclick: () => call('download', d.id, 'open'), disabled: d.state !== 'completed' }, h('span.fav', icon('download')), h('span.title', { translate: 'no' }, d.name), h('span.sub', hostname(d.url))), h('span.num', status),
           live ? [d.state === 'paused' ? iconButton('play', `Resume ${d.name}`, () => call('download', d.id, 'resume')) : iconButton('pause', `Pause ${d.name}`, () => call('download', d.id, 'pause')), iconButton('x', `Cancel ${d.name}`, () => call('download', d.id, 'cancel'))]
             : [d.state === 'completed' && iconButton('folder-open', `Show ${d.name} in its folder`, () => call('download', d.id, 'show')), iconButton('x', `Remove ${d.name} from this list`, () => call('download', d.id, 'forget'))]);
       }), items.length ? '' : empty('Files you download appear here.'));

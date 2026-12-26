@@ -4,6 +4,7 @@ import { Suite } from './suite.js';
 const mac = process.platform === 'darwin';
 const tell = (name, data = null) => (w) => { w.ui.webContents.focus(); w.send(name, data); };
 const library = (view) => (w) => { w.show('library'); w.send('section', view); };
+const notes = (view) => (w) => { w.show('notes'); w.send('section', view); };
 const setting = (section) => (w) => { w.show('settings'); w.send('section', section); };
 /** Option types letters like π on a Mac, so shortcuts there always hold Command too. */
 const on = (other, apple) => (mac ? apple : other);
@@ -73,6 +74,11 @@ const LIST = [
   ['window.paneBack', 'Move to the previous part of the window', 'Shift+F6', (w) => w.nextPane(true)],
   ['focus.toggle', 'Start or end a focus session', on('Alt+F', 'Mod+Alt+F'), (_w, b) => b.toggleFocus()],
   ['open.updates', 'Updates', 'Mod+Shift+E', (w) => w.show('updates')],
+  ['open.notes', 'Notes', 'Mod+Shift+M', notes('note')],
+  ['note.new', 'New note', '', notes('new')],
+  ['open.memos', 'Memos', '', notes('memo')],
+  ['open.journal', 'Today’s journal', 'Mod+Shift+J', notes('journal')],
+  ['note.lock', 'Lock notes', '', (w, b) => { if (b.notes.vault.hasPassword) b.notes.vault.lock(); w.send('notice', { text: b.notes.vault.hasPassword ? 'Notes are locked.' : 'Notes have no password yet. You can set one in Notes.' }); }],
   ...Suite.commands,
   ['open.manager', 'Task manager', on('Shift+Esc', ''), (w) => w.show('manager')],
   ['open.history', 'History', on('Mod+H', 'Mod+Y'), library('history')],
@@ -151,7 +157,7 @@ export function menuBar(commands, run) {
     menu('History', 'page.back', 'page.forward', '-', 'open.history', 'open.later', 'open.downloads', '-', 'data.clear'),
     menu('Bookmarks', 'page.bookmark', 'page.later', 'open.bookmarks', '-', 'open.import'),
     menu('Tabs', 'tab.next', 'tab.previous', 'tab.search', '-', 'tab.pin', 'tab.mute', 'tab.split', 'tab.group', 'tab.groupSites', 'tab.snooze', '-', 'space.next', 'space.new'),
-    menu('Tools', 'open.updates', 'page.watch', 'page.follow', '-', ...Suite.menu, 'focus.toggle', '-', 'open.passwords', 'open.extensions', '-', 'open.manager', 'tab.clean', 'tab.sleep'),
+    menu('Tools', 'open.updates', 'page.watch', 'page.follow', 'open.notes', 'open.memos', 'open.journal', '-', ...Suite.menu, 'focus.toggle', '-', 'open.passwords', 'open.extensions', '-', 'open.manager', 'tab.clean', 'tab.sleep'),
     { role: 'windowMenu' },
     { label: 'Help', role: 'help', submenu: [item('open.keys'), item('app.about')] },
   ];

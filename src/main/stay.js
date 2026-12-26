@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { hostOf } from '../shared/url.js';
+import { sayMenu } from './language.js';
 import { startEntry } from '../shared/autostart.js';
 
 const mac = process.platform === 'darwin';
@@ -119,7 +120,7 @@ export class Stay {
       this.icon.setToolTip('Yggdrasil');
       this.icon.on('click', () => this.open());
     }
-    this.icon.setContextMenu(Menu.buildFromTemplate(this.menu()));
+    this.icon.setContextMenu(Menu.buildFromTemplate(sayMenu(this.menu())));
   }
   open() { const w = this.browser.normalWindow(); w.win.show(); w.win.focus(); this.check(); }
   menu() {

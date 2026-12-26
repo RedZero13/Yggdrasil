@@ -14,6 +14,7 @@ before(async () => {
       if (q.headers.authorization === `Basic ${btoa('ada:lovelace')}`) r.end('<title>Inside</title>In'); else { r.writeHead(401, { 'www-authenticate': 'Basic realm="Router"' }); r.end('<title>Outside</title>'); }
     } else if (q.url === '/lure') r.end('<title>Lure</title><img src="http://elsewhere.com/secret">');
     else if (q.url === '/write') r.end('<title>Write</title><textarea></textarea><a href="/other">x</a><script>let typed; document.querySelector("textarea").oninput = () => { typed = true; }; addEventListener("beforeunload", (e) => { if (typed) e.preventDefault(); });</script>');
+    else if (q.url === '/device') r.end(`<title>Device</title><button>Pick</button><script>document.querySelector('button').onclick = () => { const k = window.kind || 'usb'; (k === 'serial' ? navigator.serial.requestPort() : navigator[k].requestDevice(k === 'bluetooth' ? { acceptAllDevices: true } : { filters: [] })).then((d) => { document.title = 'Got ' + (Array.isArray(d) ? d.join() : d) + (Array.isArray(d) && !d.length ? '\u200b' : ''); }, (e) => { document.title = 'No: ' + e.name; }); };</script>`);
     else if (q.url === '/words') r.end('<title>Words</title><textarea spellcheck="true" style="font: 40px monospace; width: 600px; height: 200px"></textarea>');
     else r.end(`<title>${q.url}</title><button onclick="navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }).then((s) => { document.title = 'Shared ' + s.getVideoTracks().length; }, (e) => { document.title = 'No: ' + e.name; })">Share</button>`);
   });
@@ -67,6 +68,50 @@ test('a page gets only the screen or tab that was picked', async () => {
   await title('Shared 1');
   await k.page(`document.title = 'Waiting'`);
   assert.equal(await k.main(() => globalThis.yggBrowser.share.open.size), 0);
+});
+
+test('a page gets only the device that was picked, and it can be taken back', async () => {
+  await k.main(() => { globalThis.yggBrowser.lastWindow.open({ url: 'http://localhost/device' }); });
+  await title('Device');
+  const form = k.ui.locator('.devices');
+  for (const kind of ['usb', 'hid', 'serial']) { // Chromium really asks. Little is plugged in here.
+    await k.page(`document.title = 'Device'; window.kind = '${kind}'`);
+    await click('button');
+    await form.getByText(/Nothing suitable is connected|tty/).waitFor(); // A test machine may have a serial port.
+    assert.equal(await form.getByRole('button', { name: 'Connect' }).isDisabled(), !(await form.getByRole('radio').count()));
+    await k.ui.keyboard.press('Escape');
+    await until(async () => /^(No: |Got)/.test((await k.current()).title), `closing means no ${kind}`); // HID answers with an empty list.
+  }
+  await k.main(() => { // One is plugged in while the list is open.
+    const w = globalThis.yggBrowser.lastWindow; const wc = w.current.view.webContents; const made = { vendorId: 1, productId: 2, serialNumber: 'S1', manufacturerName: 'Acme', productName: 'Meter' };
+    globalThis.got = 'nothing yet';
+    wc.session.emit('select-usb-device', { preventDefault() {} }, { deviceList: [{ deviceId: 'a', productName: 'Printer' }], frame: wc.mainFrame }, (id) => { globalThis.got = id; });
+    wc.session.emit('usb-device-added', {}, { deviceId: 'b', ...made }, wc);
+  });
+  await form.getByText('Acme Meter').click();
+  await form.getByRole('button', { name: 'Connect' }).click();
+  await until(() => k.main(() => globalThis.got === 'b'), 'the one that was picked');
+  await form.waitFor({ state: 'detached' });
+  assert.deepEqual((await k.call('site')).devices, [{ kind: 'usb', name: 'Acme Meter' }]);
+  const other = await k.main(() => { const b = globalThis.yggBrowser; return b.devices.of(b.lastWindow.current.view.webContents.session, 'http://elsewhere.com/'); });
+  assert.deepEqual(other, []);
+  await k.main(() => { // Bluetooth asks again each time it finds another.
+    const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; const e = { preventDefault() {} };
+    wc.emit('select-bluetooth-device', e, [], () => {});
+    wc.emit('select-bluetooth-device', e, [{ deviceId: 'x', deviceName: 'Heart strap' }], (id) => { globalThis.got = id; });
+  });
+  await form.getByText('Heart strap').click();
+  await form.getByRole('button', { name: 'Connect' }).click();
+  await until(() => k.main(() => globalThis.got === 'x'), 'the Bluetooth one');
+  await k.call('forgetDevices');
+  assert.deepEqual((await k.call('site')).devices, []);
+  await title('Device');
+  await k.main(() => globalThis.yggBrowser.setSetting('privacy.devices', false));
+  await k.page(`window.kind = 'usb'`);
+  await click('button');
+  await until(async () => (await k.current()).title.startsWith('No: '), 'turned off, it never asks');
+  assert.equal(await form.count(), 0);
+  await k.main(() => globalThis.yggBrowser.setSetting('privacy.devices', true));
 });
 
 test('leaving a page with unsaved words asks first', async () => {

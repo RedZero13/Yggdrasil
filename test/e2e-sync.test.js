@@ -63,6 +63,30 @@ test('edits and deletions travel, and settle', async () => {
   assert.equal(await file(), before, 'nothing is sent when nothing changed');
 });
 
+test('notes go along once they’re asked to, sealed, and what both wrote is kept', async () => {
+  const list = async (k) => (await k.call('notes', '')).items;
+  for (const k of [a, b]) assert.equal(await k.call('setNotesPassword', 'tide and time'), 'ok');
+  const id = await a.call('saveNote', { kind: 'note', title: 'Harbour', text: 'north wall' });
+  await a.call('saveNote', { kind: 'memo', title: 'Front door', text: '4471#' });
+  await both();
+  assert.deepEqual(await list(b), [], 'off until someone turns it on');
+  for (const k of [a, b]) { await k.main(() => { globalThis.yggBrowser.sync.safe = true; }); await k.call('set', 'sync.notes', true); } // As with a keychain.
+  await both();
+  assert.deepEqual((await list(b)).map((n) => n.title).sort(), ['Front door', 'Harbour']);
+  await a.call('saveNote', { id, kind: 'note', title: 'Harbour', text: 'north wall\nlong tape' });
+  await b.call('saveNote', { id, kind: 'note', title: 'Harbour', text: 'north wall\nask Ines' });
+  await both(); await both();
+  for (const k of [a, b]) assert.match((await k.call('readNote', id)).text, /(?=[\s\S]*long tape)(?=[\s\S]*ask Ines)/);
+  await b.call('lockNotes');
+  await b.call('syncNow'); await both();
+  assert.equal((await list(a)).length, 2, 'locked isn’t the same as empty');
+  assert.equal(await b.call('unlockNotes', 'tide and time'), true);
+  await a.call('removeNote', id); await a.call('eraseNotes', id); await both();
+  assert.deepEqual((await list(b)).map((n) => n.title), ['Front door']);
+  for (const f of fs.readdirSync(dir)) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'latin1'), /Harbour|4471/);
+  for (const k of [a, b]) await k.main(() => { globalThis.yggBrowser.sync.safe = false; });
+});
+
 test('open tabs show on the other computer', async () => {
   await a.go('http://tides.test/');
   await a.call('nameDevice', 'Harbour');

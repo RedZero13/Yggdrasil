@@ -51,6 +51,15 @@ const SCREENS = {
   updates: async () => { await k.call('command', 'open.updates'); await k.ui.locator('.update .toggle').first().click(); },
   ...Object.fromEntries(['history', 'downloads', 'passwords', 'sync', 'devices', 'import', 'webapps', 'extensions', 'later'].map((x) => [x, () => k.call('command', `open.${x}`)])),
   manager: () => k.call('command', 'open.manager'),
+  'notes, locked': async () => { await k.call('lockNotes'); await k.call('command', 'open.notes'); },
+  notes: async () => { if ((await k.call('notes', '')).state === 'locked') await k.call('unlockNotes', 'tide and time'); else await k.call('setNotesPassword', 'tide and time'); await k.call('saveNote', { kind: 'note', title: 'Harbour', text: 'North wall' }); await k.call('saveNote', { kind: 'memo', title: 'Front door', text: '4471#' }); await k.call('command', 'open.notes'); await wait(200); await k.ui.locator('.notes .list button').first().click(); },
+  memos: async () => { await k.call('command', 'open.memos'); await wait(200); await k.ui.getByRole('button', { name: 'Show Front door' }).first().click(); },
+  journal: () => k.call('command', 'open.journal'),
+  'device picker': async () => {
+    await k.call('command', 'tab.next');
+    await k.main(() => { const w = globalThis.yggBrowser.lastWindow; const t = w.tabs.find((x) => x.view && x.url.startsWith('http')); w.activate(t.id); const wc = t.view.webContents; wc.session.emit('select-usb-device', { preventDefault() {} }, { deviceList: [{ deviceId: 'a', productName: 'Printer' }, { deviceId: 'b', productName: 'Meter' }], frame: wc.mainFrame }, () => {}); });
+    await k.ui.locator('.devices').getByText('Meter').waitFor();
+  },
   library: () => k.call('command', 'open.bookmarks'),
   bar: () => k.call('command', 'bar.open'),
   worlds: () => k.ui.locator('.space').first().click(),

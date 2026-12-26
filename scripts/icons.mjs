@@ -9,7 +9,7 @@ sun sparkles star palette accessibility code file-down scan-text circle-help inf
 tag folder-plus arrow-up arrow-down refresh-cw link external-link monitor globe-lock image type clapperboard book pen-line quote graduation-cap
 text-cursor-input images file-pen file-output file-lock circle-stop zoom-in message-square-text leaf cpu trending-down
 rows-3 music tv calendar-heart scale scroll-text book-marked image-plus captions picture-in-picture-2 smartphone cloud qr-code monitor-smartphone
-import send images credit-card map-pin brush-cleaning wifi copy-check chevrons-left-right users user-round monitor-down`.split(/\s+/);
+notebook-pen undo-2 chevron-left usb keyboard cable bluetooth import send images credit-card map-pin brush-cleaning wifi copy-check chevrons-left-right users user-round monitor-down`.split(/\s+/);
 const out = {};
 for (const n of NAMES) {
   const svg = readFileSync(new URL(`../node_modules/lucide-static/icons/${n}.svg`, import.meta.url), 'utf8');

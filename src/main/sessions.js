@@ -103,12 +103,13 @@ export class Sessions {
     });
     ses.setPermissionCheckHandler((wc, permission, origin, details) => {
       if (ALWAYS.has(permission)) return true;
+      if (['usb', 'hid', 'serial'].includes(permission)) return this.devices.on && !isThirdParty(origin, wc?.getURL() || origin); // Picking one comes next: see devices.js.
       if (isPrivate) return false;
       const top = wc?.getURL() || origin;
       if (isThirdParty(origin, top)) return false;
       return this.sites.get(top).permissions?.[permissionName(permission, details)] === true;
     });
-    ses.setDevicePermissionHandler(() => false);
+    this.devices.attach(ses);
     this.share.attach(ses);
     checkSpelling(ses, this.settings);
     ses.on('will-download', (e, item, wc) => (wc && this.reads(wc) || item.getURLChain().some((u) => this.dangers.check(u)) ? e.preventDefault() : this.downloads.track(item, isPrivate, wc && this.tabFor(wc)?.win)));

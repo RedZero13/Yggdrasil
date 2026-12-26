@@ -146,6 +146,8 @@ class MainActivity : Activity() {
                 "save" -> { keep.save(m.getString("name"), m.getString("text")); done() }
                 "lock" -> done(keep.lock(m.getString("text")))
                 "unlock" -> done(keep.unlock(m.getString("text")))
+                "confirm" -> confirm { done(it) }
+                "secret" -> { secret = m.getBoolean("on"); private(shown?.isPrivate == true) }
                 "http" -> thread { try { done(http(m)) } catch (err: Exception) { sorry(err.message ?: "failed") } }
                 "wishes" -> { wish(m); done() }
                 "layout" -> { top = dp(m.getDouble("top")); bottom = dp(m.getDouble("bottom")); place() }
@@ -169,7 +171,7 @@ class MainActivity : Activity() {
                 "run" -> page?.view?.evaluateJavascript(m.getString("code")) { done(it) } ?: done("null")
                 "article" -> { val key = UUID.randomUUID().toString(); files.keep(key, m.getString("html")); page?.go(Page.READ + key); done(Page.READ + key) }
                 "answer" -> asks.remove(m.getString("key"))?.invoke(m.optJSONObject("say"))
-                "copy" -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", m.getString("text")))
+                "copy" -> getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", m.getString("text")).apply { if (m.optBoolean("secret")) description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) } })
                 "share" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, m.getString("text")).putExtra(Intent.EXTRA_SUBJECT, m.optString("title")), null))
                 "print" -> page?.view?.let { getSystemService(PrintManager::class.java).print(it.title ?: "Page", it.createPrintDocumentAdapter(it.title ?: "Page"), null) }
                 "keepFile" -> { saver.write(m.getString("name"), m.optString("type", "application/octet-stream"), Base64.decode(m.getString("data"), 0)); done() }
@@ -248,7 +250,7 @@ class MainActivity : Activity() {
         rest(KEEP)
     }
     /** Private tabs stay out of screenshots and the list of recent apps. */
-    private fun private(on: Boolean) = if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    private fun private(on: Boolean) = if (on || secret) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     /** Puts the tabs used longest ago to sleep. They come back with their history and place. */
     private fun rest(most: Int) {
         for (p in open.values.toList()) { if (open.size <= most) return; if (p === shown) continue; asleep[p.id] = p.save(); open.remove(p.id); p.close(); tell("slept") { put("id", p.id) } }
@@ -360,9 +362,19 @@ class MainActivity : Activity() {
     }
     @Deprecated("The replacement needs a library this app does without")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code == CONFIRM) { confirming?.invoke(result == RESULT_OK); confirming = null; return }
         if (code != FILE) { super.onActivityResult(code, result, data); return }
         val many = data?.clipData?.let { c -> Array(c.itemCount) { c.getItemAt(it).uri } }
         chosen?.onReceiveValue(many ?: WebChromeClient.FileChooserParams.parseResult(result, data)); chosen = null
+    }
+    private var secret = false
+    private var confirming: ((Boolean) -> Unit)? = null
+    /** Asks for the phone's own screen lock: a fingerprint, a face, or the code. A phone without one has nothing to ask for. */
+    private fun confirm(then: (Boolean) -> Unit) {
+        @Suppress("DEPRECATION") // The replacement hides the code behind a fingerprint, and differs between versions of Android.
+        val asks = getSystemService(android.app.KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Notes", "Unlock your notes, memos and journal") ?: return then(true)
+        confirming?.invoke(false); confirming = then
+        @Suppress("DEPRECATION") startActivityForResult(asks, CONFIRM)
     }
     /** An address for another app, such as mailto: or a shop's own app. Always asked about first. */
     fun outside(p: Page, url: String) {
@@ -402,7 +414,7 @@ class MainActivity : Activity() {
     override fun onDestroy() { open.values.toList().forEach { it.close() }; if (::face.isInitialized) face.destroy(); super.onDestroy() }
 
     private companion object {
-        const val KEEP = 5; const val FILE = 1; const val OLDEST = 120
+        const val KEEP = 5; const val FILE = 1; const val CONFIRM = 3; const val OLDEST = 120
         const val LIGHT = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         val WANTS = mapOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE to ("camera" to Manifest.permission.CAMERA), PermissionRequest.RESOURCE_AUDIO_CAPTURE to ("microphone" to Manifest.permission.RECORD_AUDIO))
     }

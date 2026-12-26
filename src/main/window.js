@@ -2,6 +2,8 @@ import { BaseWindow, dialog, Menu, WebContentsView, clipboard, shell } from 'ele
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { matchesDomain, siteOf, hostOf } from '../shared/url.js';
+import { isHere } from '../shared/here.js';
+import { say, sayMenu } from './language.js';
 import { storeId } from '../shared/extensions.js';
 import { readerSource, readerUrl } from './reader.js';
 import { savesItself } from './memory.js';
@@ -12,7 +14,7 @@ import { laterTimes, sayWhen } from '../shared/when.js';
 
 const UI_PRELOAD = path.join(import.meta.dirname, '../preload/ui.cjs');
 const mac = process.platform === 'darwin';
-const TITLES = { home: 'New tab', settings: 'Settings', library: 'Library', updates: 'Updates', manager: 'Task manager', ...Suite.titles };
+const TITLES = { home: 'New tab', settings: 'Settings', library: 'Library', updates: 'Updates', manager: 'Task manager', notes: 'Notes', ...Suite.titles };
 const INTERNAL = /^(file|ygg|ygg-[a-z]+):/; // Addresses a web page may not open.
 
 const HUES = [255, 25, 145, 60, 300, 205, 345, 95];
@@ -136,13 +138,14 @@ export class Window {
     this.browser.tabsByContents.set(wc.id, { tab, win: this });
     this.browser.extensions.addTab(tab, this);
     this.browser.sessions.applyWebRTC(wc);
+    this.browser.devices.watch(wc, wc.session);
 
     const set = (patch) => { Object.assign(tab, patch); this.changed(); };
     wc.on('did-start-navigation', (d) => {
       if (!d.isMainFrame || d.isSameDocument) return;
       if (d.url.startsWith('chrome-error:')) return;
       tab.going = d.url;
-      this.browser.share.drop(tab);
+      this.browser.share.drop(tab); this.browser.devices.drop(tab);
       tab.blocked = {}; tab.cleanedAt = 0; tab.toldHeavy = false; tab.dirty = false; tab.hover = ''; tab.stale = false; tab.form = null; tab.key = null; tab.fields = null; tab.manifest = null;
       this.asks = this.asks.filter((a) => (a.tab === tab && !a.lasting ? (a.reply(false), false) : true));
       set({ error: null });
@@ -358,7 +361,7 @@ export class Window {
   leave(tabs) {
     this.activate(tabs[0].id);
     const where = tabs.length > 1 ? `${tabs.length} tabs` : hostOf(tabs[0].url);
-    return dialog.showMessageBoxSync(this.win, { type: 'question', message: 'Leave without saving?', detail: `What you typed in ${where} may be lost.`, buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+    return dialog.showMessageBoxSync(this.win, { type: 'question', message: say('Leave without saving?'), detail: say(`What you typed in ${where} may be lost.`), buttons: ['Leave', 'Stay'].map((b) => say(b)), defaultId: 1, cancelId: 1, noLink: true }) === 0;
   }
   async closeSafely() {
     if (this.checking) return;
@@ -380,7 +383,7 @@ export class Window {
       this.unsaved(tab).then((yes) => { if (this.tabs.includes(tab) && (!yes || this.leave([tab]))) this.close(id, { sure: true }); tab.leaving = false; });
       return;
     }
-    this.browser.share.drop(tab);
+    this.browser.share.drop(tab); this.browser.devices.drop(tab);
     if (!tab.page && tab.url) {
       this.closed.push({ url: tab.url, title: tab.title, nav: this.snapshot(tab), spaceId: tab.spaceId, group: tab.group });
       this.closed.splice(0, this.closed.length - 25);
@@ -787,13 +790,13 @@ export class Window {
     if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, sep, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle', label: 'Paste as plain text' }, { role: 'selectAll' }, sep);
     else if (quote) items.push({ role: 'copy' });
     if (quote) items.push({ label: `Search ${engine.name} for “${quote}${p.selectionText.trim().length > 32 ? '…' : ''}”`, click: () => this.open({ url: this.browser.searchFor(p.selectionText.trim()), after: tab.id }) }, sep);
-    if (quote && !p.isEditable) items.push(...this.browser.suite.pageMenu(this, tab, p));
+    if (quote && !p.isEditable) items.push({ label: 'Save selection to Notes', visible: !this.isPrivate, click: () => this.browser.notes.clip(this, { text: p.selectionText.trim(), title: tab.title ?? '', url: tab.url }) }, ...this.browser.suite.pageMenu(this, tab, p));
     if (!items.length) items.push({ label: 'Back', enabled: wc.navigationHistory.canGoBack() || !!tab.fromHome, click: () => this.back() }, cmd('page.reload'), sep, cmd('page.reader'), cmd('page.speak'), cmd('page.bookmark'), cmd('page.later'), sep, cmd('page.watch'),
       { label: 'Watch only this part', visible: !this.isPrivate && /^https?:/.test(tab.url), click: () => this.watchPart(tab, p) }, sep, cmd('page.save'), cmd('page.shot'), cmd('page.print'), cmd('page.source'), sep);
     const extra = this.browser.extensions.menu(tab, this, p);
     if (extra.length) items.push(...extra, sep);
     items.push({ label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) });
-    Menu.buildFromTemplate(items).popup({ window: this.win });
+    Menu.buildFromTemplate(sayMenu(items)).popup({ window: this.win });
   }
 
   async watchPart(tab, p) {
@@ -809,20 +812,20 @@ export class Window {
     const { webapp, browser } = this;
     const go = (id, label) => ({ label, accelerator: browser.commands.key(id).replace('Mod', mac ? 'Cmd' : 'Ctrl') || undefined, registerAccelerator: false, click: () => browser.commands.run(id, this) });
     const has = browser.webapps.list().find((a) => a.id === webapp.id)?.shortcut;
-    Menu.buildFromTemplate([
+    Menu.buildFromTemplate(sayMenu([
       { label: 'Open in Yggdrasil', click: () => this.open({ url: this.current.url }) }, go('page.copy', 'Copy address'), { type: 'separator' },
       go('page.back', 'Back'), go('page.forward', 'Forward'), go('page.reload', 'Reload'), { label: 'Go to the start', click: () => this.load(this.current, webapp.url) }, { type: 'separator' },
       go('page.find', 'Find in page'), go('page.zoomIn', 'Zoom in'), go('page.zoomOut', 'Zoom out'), go('page.print', 'Print'), { type: 'separator' },
       has ? { label: 'Remove from this computer’s apps', click: () => browser.webapps.dropShortcut(webapp) } : { label: 'Add to this computer’s apps', click: () => this.send('notice', { text: browser.webapps.addShortcut(webapp.id) ? `${webapp.name} is with your other apps now.` : 'That couldn’t be added.' }) },
       { label: `Remove ${webapp.name}`, click: () => browser.webapps.remove(webapp.id) },
-    ]).popup({ window: this.win });
+    ])).popup({ window: this.win });
   }
 
   groupMenu(id) {
     const g = this.groups.find((x) => x.id === id);
     if (!g) return;
     const tabs = this.inGroup(id);
-    Menu.buildFromTemplate([
+    Menu.buildFromTemplate(sayMenu([
       { label: 'Name and colour', click: () => this.sendFocused('editGroup', id) },
       { label: g.folded ? 'Unfold' : 'Fold', click: () => this.editGroup(id, { folded: !g.folded }) },
       { label: 'New tab in group', click: () => this.open({ group: id }) },
@@ -832,7 +835,7 @@ export class Window {
       { label: 'Ungroup', click: () => this.ungroup(id) },
       { type: 'separator' },
       { label: 'Close group', click: () => tabs.forEach((t) => this.close(t.id)) },
-    ]).popup({ window: this.win });
+    ])).popup({ window: this.win });
   }
 
   tabMenu(id) {
@@ -840,7 +843,7 @@ export class Window {
     if (!tab) return;
     const others = this.browser.spaces.filter((s) => s.id !== tab.spaceId);
     const visible = this.visibleIds().includes(id);
-    Menu.buildFromTemplate([
+    Menu.buildFromTemplate(sayMenu([
       { label: tab.pinned ? 'Unpin' : 'Pin', click: () => { tab.pinned = !tab.pinned; this.changed(); } },
       { label: 'Duplicate', enabled: !!tab.url, click: () => this.open({ url: tab.url, spaceId: tab.spaceId, after: id }) },
       { label: 'Add to group', enabled: !tab.page, submenu: [
@@ -860,7 +863,7 @@ export class Window {
       { type: 'separator' },
       { label: 'Close other tabs', click: () => this.inSpace(tab.spaceId).filter((t) => t.id !== id && !t.pinned).forEach((t) => this.close(t.id)) },
       { label: 'Close', click: () => this.close(id) },
-    ]).popup({ window: this.win });
+    ])).popup({ window: this.win });
   }
 
   /** Everything the site panel shows about the current page. */
@@ -869,7 +872,7 @@ export class Window {
     const url = readerSource(t.url) ?? t.url;
     const prefs = this.browser.sites.get(url);
     return {
-      url, host: hostOf(url), site: siteOf(url), secure: url.startsWith('https:'), on: this.browser.shields.activeFor(url),
+      url, host: hostOf(url), site: siteOf(url), secure: url.startsWith('https:'), here: isHere(hostOf(url)), on: this.browser.shields.activeFor(url),
       master: this.browser.settings.get('shields.enabled'), blocked: Object.entries(t.blocked).sort((a, b) => b[1] - a[1]),
       permissions: prefs.permissions ?? {}, stay: this.isPrivate ? null : this.browser.stay.has(url), css: prefs.css ?? '', zoom: prefs.zoom ?? 1,
     };

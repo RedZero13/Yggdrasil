@@ -38,11 +38,13 @@ Needs Node 22 or later. Set `YGG_PROFILE=/some/folder` to use a separate profile
 
 **Passwords.** Yggdrasil offers to save sign-ins and fills them only when you pick an account. They are encrypted with a key held by your system's keychain, or by a master password. It suggests strong passwords and imports and exports CSV. Or leave them where they already are: Yggdrasil can fill from 1Password or Bitwarden instead of keeping its own. Apple and Google don't let other browsers read their password managers directly, so those come in through a file they export.
 
+**Notes, memos and a journal.** Notes for anything longer, memos for short things you look up (a door code, a member number) that stay covered until you ask, and a journal with a calendar. They're encrypted with your system's keychain, and can have a password of their own. What you delete can be brought back for 30 days. Memos copied to the clipboard are cleared from it after a minute. On Android they open with the phone's screen lock.
+
 **Forms.** Addresses and cards are kept in the same encrypted store and filled in only when you pick one. Yggdrasil can check whether your passwords have turned up in a leak without sending them anywhere. Spelling is checked on this computer.
 
 **Translation.** Pages are translated on your computer. The text never leaves it.
 
-**Everyday.** Share a screen, a window or one tab in a call, and see exactly what you're picking. Sites can keep running for their messages with every window closed. A page with unsaved words asks before it closes.
+**Everyday.** Let a site use a USB, Bluetooth or serial device, one you pick. Share a screen, a window or one tab in a call, and see exactly what you're picking. Sites can keep running for their messages with every window closed. A page with unsaved words asks before it closes.
 
 **Moving in.** Brings bookmarks, history, passwords and extensions from Chrome, Firefox, Brave, Opera, Safari, Edge, Vivaldi, Arc (with its spaces and folders), Zen and LibreWolf, or from the files they export. It asks before opening anything.
 
@@ -101,8 +103,8 @@ Only when you ask, or turn it on:
 - **Notifications:** Electron has no web push, so a site has to be running to tell you anything. Turn on “Keep running for messages” for a site and it stays connected with its tab or every window closed. That uses some memory, and stops when you quit.
 - **On Android** there are no extensions and no translation on the phone itself, and rules that go by what an element says (`:has-text`) are ignored. The scripts that take ads out of video players run there too.
 - **Sharing in calls:** sound can be shared from a tab, and on Windows from a whole screen. On Macs with macOS 15 or later the system's own picker is used, which doesn't offer single tabs.
-- **Devices:** sites can't use USB, Bluetooth or serial devices.
-- **Languages:** the interface is only in English.
+- **Devices:** a site can use the USB, Bluetooth, serial or HID device you pick, until you quit. A Bluetooth device that needs a code has to be paired in your system's settings first. Not on Android.
+- **Languages:** the interface is in English, Spanish and Hindi. The Spanish and Hindi haven't been read over by a native speaker yet. The Android app and any apps added by a suite are in English. Times such as “friday 4pm” are typed in English.
 - **Filters:** HTML filtering rules (`##^`) are ignored.
 
 How accessible it is, and what is still missing, is in [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md). How it is kept safe, and how to report a problem, is in [docs/SECURITY.md](docs/SECURITY.md) and [SECURITY.md](SECURITY.md).

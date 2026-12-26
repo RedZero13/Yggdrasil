@@ -49,7 +49,7 @@ export function commandField({ placeholder, value = '', onDone = () => {}, newTa
     onpointermove: () => { if (i !== selected) select(i); }, onpointerdown: (e) => e.preventDefault(), onclick: (e) => run(item, e),
   },
   GLYPH[item.kind] && !(item.kind === 'url' && item.icon) ? h('span.fav', icon(GLYPH[item.kind])) : favicon(item.icon, item.run.url ?? `https://${item.sub}`),
-  h('span.title', item.title),
+  h('span.title', { translate: ['command', 'answer', 'task', 'search', 'url'].includes(item.kind) || item.run?.command ? null : 'no' }, item.title),
   item.key ? h('kbd', prettyKey(item.key, ygg.mac)) : item.sub && h('span.sub', item.kind === 'tab' ? `Switch to tab · ${item.sub}` : ['history', 'bookmark'].includes(item.kind) ? hostname(item.sub) : item.sub));
 
   /** What the search engine suggests goes below, so nothing moves under someone's finger. */

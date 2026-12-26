@@ -19,6 +19,7 @@ import { Forms } from './forms.js';
 import { Translate } from './translate.js';
 import { Dangers } from './dangers.js';
 import { EDITION, Updates, engineDate } from './updates.js';
+import { Notes } from './notes.js';
 import { Passwords, keychain } from './passwords.js';
 import { Sync } from './sync.js';
 import { generatePassword } from './vault.js';
@@ -28,6 +29,7 @@ import { Memory, savesItself } from './memory.js';
 import { Window } from './window.js';
 import { askReader, dressReader, serveReader, readerSource } from './reader.js';
 import { DEFAULTS, isValid } from '../shared/settings.js';
+import { Devices } from './devices.js';
 import { Share } from './share.js';
 import { ENGINES, parseCustomEngines, parseInput, searchUrl, stripTracking, hostOf, siteOf, domainList, isLocalHost, isThirdParty } from '../shared/url.js';
 import { calculate } from '../shared/calc.js';
@@ -35,6 +37,8 @@ import { parseWhen, sayWhen } from '../shared/when.js';
 import { Profiles } from './profiles.js';
 import { WebApps } from './webapps.js';
 import { toBookmarksHtml } from '../shared/bookmarks.js';
+import { say, sayMenu, setLanguage, wordsOf } from './language.js';
+import { pickLanguage } from '../shared/language.js';
 import { findBrowsers, merge, readBrowser, readFile } from './importer.js';
 
 const ROOT = path.join(import.meta.dirname, '../..');
@@ -140,6 +144,7 @@ class Browser {
     this.passwords = new Passwords(this, store('passwords', {}), store('never', []));
     this.translate = new Translate(this, { store: store('translate', { always: [], never: [] }), dir: path.join(dir, 'yggdrasil', 'languages'), list: path.join(ROOT, 'resources/languages.json'), languages: app.getPreferredSystemLanguages(), download: (url) => net.fetch(url, { credentials: 'omit' }) });
     this.forms = new Forms(this, this.passwords.vault);
+    this.notes = new Notes(this, store('notes', {}));
     this.sync = new Sync(this, store('sync', {}), { keychain, dir: path.join(dir, 'yggdrasil', 'sync'), onStatus: (s) => this.broadcast('sync', s) });
     this.drm = new Drm({ settings: this.settings, onChange: (status) => {
       this.broadcast('drm', status);
@@ -149,7 +154,8 @@ class Browser {
     this.extensions = new Extensions(this, store('extensions', []));
     this.tabFor = (wc) => this.tabsByContents.get(wc.id);
     this.share = new Share(this.tabFor);
-    this.sessions = new Sessions({ settings: this.settings, share: this.share, shields: this.shields, dangers: this.dangers, sites: this.sites, stats: this.stats, downloads: this.downloads, tabFor: this.tabFor, guests: (partition) => this.extensions.requests(partition), reads: (wc) => this.watch.readers.has(wc.id) });
+    this.devices = new Devices(this.tabFor, this.settings);
+    this.sessions = new Sessions({ settings: this.settings, share: this.share, devices: this.devices, shields: this.shields, dangers: this.dangers, sites: this.sites, stats: this.stats, downloads: this.downloads, tabFor: this.tabFor, guests: (partition) => this.extensions.requests(partition), reads: (wc) => this.watch.readers.has(wc.id) });
     const get = this.sessions.get.bind(this.sessions);
     this.sessions.get = (partition) => {
       const isNew = !this.sessions.known.has(partition);
@@ -167,6 +173,7 @@ class Browser {
     this.serveUi();
     this.drm.start();
     this.applySettings();
+    setLanguage(this.settings.get('look.language'));
     this.setMenu();
     nativeTheme.on('updated', () => this.broadcast('theme', this.dark()));
 
@@ -197,6 +204,7 @@ class Browser {
     this.updates.start();
     if (this.updates.old()) setTimeout(() => this.broadcast('notice', { text: 'This copy is more than two months behind on security fixes.', action: { label: 'Update', command: 'app.update' } }), 5000);
     this.passwords.start();
+    this.notes.start();
     this.sync.start();
     this.extensions.start();
     this.suite.start();
@@ -279,7 +287,7 @@ class Browser {
     if (!this.settings.get('notify.system')) return;
     if (process.env.YGG_TEST) { (this.notified ??= []).push(note); return; }
     if (!Notification.isSupported()) return;
-    const n = new Notification({ title: note.title, body: note.body, silent: !this.settings.get('notify.sound') });
+    const n = new Notification({ title: say(note.title), body: say(note.body), silent: !this.settings.get('notify.sound') });
     const keep = (this.shownNotes ??= new Set()); // A collected notification can't be clicked.
     keep.add(n);
     setTimeout(() => keep.delete(n), 3_600_000);
@@ -370,6 +378,7 @@ class Browser {
     if (!key || key.startsWith('privacy.dns')) this.sessions.applyDns();
     if (key.startsWith('reader.') || key === 'look.hue' || key === 'look.theme') for (const { tab } of this.tabsByContents.values()) if (tab.view && readerSource(tab.url)) this.dressReader(tab.view.webContents);
     if (key === 'media.drm') this.drm.apply();
+    if (key === 'look.language') { setLanguage(this.settings.get(key)); this.setMenu(); setTimeout(() => { for (const w of this.windows) w.ui.webContents.reload(); }, 50); } // Drawn again, from the English, once the answer is back.
     if (key === 'forms.spelling' || key === 'forms.languages') this.sessions.applySpelling();
     if (key === 'stay.login') { if (process.env.YGG_TEST) this.atLogin = this.settings.get(key); else startAtLogin(this.settings.get(key)); }
     if (key.startsWith('translate.')) { if (!this.settings.get('translate.on')) { for (const { tab, win } of this.tabsByContents.values()) if (tab.translated) this.translate.stop(tab, win); this.translate.close(); } this.refreshAll(); }
@@ -620,7 +629,7 @@ class Browser {
 
   matchCommands(text, limit) {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-    return this.commands.list().filter((c) => !/^bar\./.test(c.id) && words.every((q) => c.title.toLowerCase().split(/\s+/).some((t) => t.startsWith(q))))
+    return this.commands.list().filter((c) => !/^bar\./.test(c.id) && words.every((q) => `${c.title} ${say(c.title)}`.toLowerCase().split(/\s+/).some((t) => t.startsWith(q))))
       .slice(0, limit).map((c) => ({ kind: 'command', title: c.title, key: c.key, run: { command: c.id } }));
   }
 
@@ -688,7 +697,7 @@ class Browser {
   setMenu() {
     if (!mac) return Menu.setApplicationMenu(null);
     const run = (id) => this.commands.run(id, this.lastWindow ?? this.normalWindow());
-    return Menu.setApplicationMenu(Menu.buildFromTemplate(menuBar(this.commands, run)));
+    return Menu.setApplicationMenu(Menu.buildFromTemplate(sayMenu(menuBar(this.commands, run))));
   }
 }
 
@@ -719,8 +728,9 @@ const api = (b) => ({
   boot: (w) => ({
     state: w.state(), settings: b.settings.all(), dark: b.dark(), saved: b.savedForUi(), downloads: b.downloads.list(), engines: b.engines().map(({ id, name, bang }) => ({ id, name, bang })),
     commands: b.commands.list(), version: app.getVersion(), chrome: process.versions.chrome, updates: { ...b.updates.status, supported: b.updates.supported, edition: EDITION, engineDate: engineDate() }, drm: b.drm.status,
-    watch: b.watch.forUi(), webapps: b.webapps.list(), suite: b.suite.boot(), picture: b.pictureAt(), scale: b.scale(),
+    watch: b.watch.forUi(), webapps: b.webapps.list(), suite: b.suite.boot(), picture: b.pictureAt(), scale: b.scale(), language: pickLanguage('system', app.getPreferredSystemLanguages()),
   }),
+  words: (_w, lang) => wordsOf(lang),
   layout: (w, l) => { if (Array.isArray(l?.panes)) w.setLayout({ panes: l.panes.slice(0, 2), overlay: !!l.overlay, panel: l.panel ?? null }); },
   focusPage: (w) => w.focusContent(),
   command: async (w, id) => { await b.commands.run(str(id), w); }, // Some return windows, which can't be sent.
@@ -770,7 +780,7 @@ const api = (b) => ({
   sleepTab: (_w, id) => [...b.windows].some((x) => x.sleep(id)),
   sleepOthers: () => b.sleepOthers(),
   choosePicture: async (w) => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(w.win, { filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png'] }], properties: ['openFile'] });
+    const { canceled, filePaths } = await dialog.showOpenDialog(w.win, { filters: [{ name: say('Pictures'), extensions: ['jpg', 'jpeg', 'png'] }], properties: ['openFile'] });
     if (canceled) return false;
     let image = nativeImage.createFromPath(filePaths[0]);
     if (image.isEmpty()) return null;
@@ -785,12 +795,14 @@ const api = (b) => ({
   proceedDanger: (w) => { const t = w.current; if (t.error?.kind !== 'danger') return; b.dangers.trusted.add(t.error.listed); w.load(t, t.error.url); },
   proceedInsecure: (w) => { const t = w.current; if (t.error?.kind !== 'insecure') return; b.sessions.insecure.add(hostOf(t.error.url)); w.load(t, t.error.url); },
   answer: (w, id, allow, remember, typed) => w.answer(id, allow, remember, typed),
+  useDevice: (w, id, choice) => b.devices.answer(w, id, choice),
+  forgetDevices: (w) => { const { origin } = new URL(w.siteInfo().url); b.devices.forget(b.sessions.get(w.partition(w.current)), (g) => g.origin === origin); w.reload(); },
   shareWith: (w, id, choice) => b.share.answer(w, id, choice),
   searchHints: (w, text) => b.searchHints(w, str(text)),
   find: (w, text, opts) => { const wc = w.current?.view?.webContents; if (!wc) return; if (text) wc.findInPage(str(text), { forward: opts?.forward !== false, findNext: !!opts?.fresh }); else wc.stopFindInPage('clearSelection'); },
   focusSession: (_w, minutes) => b.toggleFocus(Number.isFinite(minutes) ? Math.min(240, Math.max(1, minutes)) : undefined),
 
-  site: (w) => w.siteInfo(),
+  site: (w) => { const s = w.siteInfo(); return { ...s, devices: b.devices.of(b.sessions.get(w.partition(w.current)), s.url) }; },
   stay: () => b.stay.forUi(),
   stopStay: (_w, host) => b.stay.remove(str(host, 300)),
   toggleStay: (w) => b.stay.toggle(w.current, w),
@@ -823,7 +835,7 @@ const api = (b) => ({
     if (!r.canceled) fs.writeFileSync(r.filePath, JSON.stringify(b.settings.store.data, null, 2));
   },
   importSettings: async (w) => {
-    const r = await dialog.showOpenDialog(w.win, { filters: [{ name: 'Settings', extensions: ['json'] }], properties: ['openFile'] });
+    const r = await dialog.showOpenDialog(w.win, { filters: [{ name: say('Settings'), extensions: ['json'] }], properties: ['openFile'] });
     if (r.canceled) return 0;
     let data;
     try { data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return -1; }
@@ -839,7 +851,7 @@ const api = (b) => ({
       let from = { text: String(text ?? '') };
       if (url) from = await b.added.download(str(url), (u) => net.fetch(u, { signal: AbortSignal.timeout(60_000) }));
       if (file) {
-        const r = await dialog.showOpenDialog(w.win, { filters: [{ name: 'Filter lists', extensions: ['txt'] }], properties: ['openFile'] });
+        const r = await dialog.showOpenDialog(w.win, { filters: [{ name: say('Filter lists'), extensions: ['txt'] }], properties: ['openFile'] });
         if (r.canceled) return null;
         from = { text: fs.readFileSync(r.filePaths[0], 'utf8'), name: path.basename(r.filePaths[0]) };
       }
@@ -874,6 +886,19 @@ const api = (b) => ({
   removeForm: (_w, kind, id) => b.forms.remove(kind, id),
   resumeForm: () => b.forms.resume(),
   unlockVault: (_w, password) => b.passwords.vault.unlock(str(password)),
+  notes: (_w, query) => b.notes.list(str(query)),
+  readNote: (_w, id) => b.notes.read(id),
+  saveNote: (_w, entry) => b.notes.save(entry),
+  removeNote: (_w, id) => b.notes.remove(id),
+  restoreNote: (_w, id) => b.notes.restore(id),
+  eraseNotes: (_w, id) => b.notes.erase(id),
+  pinNote: (_w, id, on) => b.notes.pin(id, on === true),
+  copyNote: (_w, id) => b.notes.copy(id),
+  exportNotes: (w) => b.notes.export(w),
+  lockNotes: () => b.notes.vault.lock(),
+  unlockNotes: async (_w, password) => { const ok = await b.notes.vault.unlock(str(password)); if (ok) await b.notes.resume(); return ok; },
+  setNotesPassword: async (_w, next, current) => { const r = await b.notes.vault.setPassword(next, current); if (r === 'ok') await b.notes.resume(); return r; },
+  removeNotesPassword: (_w, current) => b.notes.vault.removePassword(current),
   logins: (w) => b.passwords.accounts(w),
   fillLogin: (w, id) => b.passwords.fill(w, id),
   suggestLogin: (w) => b.passwords.suggest(w),
@@ -967,7 +992,7 @@ const api = (b) => ({
   syncInvite: () => (b.sync.isOn ? b.sync.invite() : null),
   nameDevice: (_w, name) => { b.sync.store.data.name = str(name, 60).trim(); b.sync.store.save(); b.sync.soon(500); b.sync.tell(); },
   forgetDevice: (_w, id) => b.sync.forget(str(id)).catch(() => {}),
-  syncFolder: async (w) => { const r = await dialog.showOpenDialog(w.win, { title: 'Choose a folder your devices share', properties: ['openDirectory', 'createDirectory'] }); return r.filePaths[0] ?? null; },
+  syncFolder: async (w) => { const r = await dialog.showOpenDialog(w.win, { title: say('Choose a folder your devices share'), properties: ['openDirectory', 'createDirectory'] }); return r.filePaths[0] ?? null; },
   profiles: () => b.profiles.list(),
   addProfile: (_w, p) => { const id = b.profiles.add(p ?? {}, p?.settings ? b.settings.store.data : {}); if (id) { b.profiles.open(id); b.nameProfile(); } return id; },
   editProfile: (_w, id, patch) => { const ok = b.profiles.edit(id, patch ?? {}); b.nameProfile(); return ok; },
@@ -986,7 +1011,7 @@ const api = (b) => ({
     return source ? b.bring(await readBrowser(source, Array.isArray(want) ? want : [])) : null;
   },
   importFiles: async (w) => {
-    const r = await dialog.showOpenDialog(w.win, { filters: [{ name: 'Browser exports', extensions: ['html', 'htm', 'csv', 'json', 'zip', 'md'] }], properties: ['openFile', 'multiSelections'] });
+    const r = await dialog.showOpenDialog(w.win, { filters: [{ name: say('Browser exports'), extensions: ['html', 'htm', 'csv', 'json', 'zip', 'md'] }], properties: ['openFile', 'multiSelections'] });
     if (r.canceled) return null;
     const data = merge(r.filePaths.map((f) => { try { return readFile(f); } catch { return null; } }));
     return b.bring(data ?? { problems: ['Nothing in that file could be read. Choose bookmarks (HTML), passwords (CSV) or Safari’s export (ZIP).'] });

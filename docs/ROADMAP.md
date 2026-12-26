@@ -27,5 +27,5 @@ In order of value:
 
 1. Signed and notarised Mac builds, then signed Windows builds. Without them, Macs refuse automatic updates.
 2. An iPhone app. Apple requires its own page engine there, so it would be the Android interface over that.
-3. The interface in more languages.
+3. More languages, and native speakers to read over the Spanish and Hindi.
 4. Real web push, so messages arrive from sites that aren't running. Electron has none, and Chromium's goes through Google.

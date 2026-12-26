@@ -16,6 +16,14 @@ export const keychain = {
   decrypt: async (data) => (await safeStorage.decryptStringAsync(Buffer.from(data, 'base64'))).result,
 };
 
+let wipe;
+/** Copies something private, and clears it a minute later unless something else was copied since. */
+export function copySecret(text) {
+  clipboard.writeText(text);
+  clearTimeout(wipe);
+  wipe = setTimeout(() => { if (clipboard.readText() === text) clipboard.clear(); }, 60_000);
+}
+
 /** Connects the vault to pages: which tabs have a sign-in form, what to fill, and when to offer to save. */
 export class Passwords {
   constructor(browser, store, never) {
@@ -192,10 +200,7 @@ export class Passwords {
 
   async copy(id) {
     const pass = await this.secret(id);
-    if (!pass) return;
-    clipboard.writeText(pass);
-    clearTimeout(this.wipe);
-    this.wipe = setTimeout(() => { if (clipboard.readText() === pass) clipboard.clear(); }, 60_000);
+    if (pass) copySecret(pass);
   }
 
   async save(entry) {

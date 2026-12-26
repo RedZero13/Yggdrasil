@@ -56,7 +56,7 @@ export function updatesPage() {
     const w = app.watch;
     const focused = document.activeElement?.closest('article') && el.contains(document.activeElement) ? [...list.children].indexOf(document.activeElement.closest('article')) : -1;
     const counts = { inbox: w.unread, pages: w.pages.length, feeds: w.feeds.length };
-    nav.replaceChildren(h('h1', 'Updates'), ...Object.entries(VIEWS).map(([id, name]) => h('button', { 'aria-current': id === view ? 'page' : null, onclick: () => go(id) }, h('span.title', name), counts[id] ? h(`span.num${id === 'inbox' ? '.count' : ''}`, String(counts[id])) : '')));
+    nav.replaceChildren(h('h1', 'Updates'), ...Object.entries(VIEWS).map(([id, name]) => h('button', { 'aria-current': id === view ? 'page' : null, onclick: () => go(id) }, h('span.title', { translate: 'no' }, name), counts[id] ? h(`span.num${id === 'inbox' ? '.count' : ''}`, String(counts[id])) : '')));
     title.textContent = VIEWS[view];
     if (view === 'inbox') {
       tools.replaceChildren(...(w.items.length ? [h('button', { disabled: !w.unread, onclick: () => call('markUpdate', null) }, 'Mark all as read'), h('button.quiet', { onclick: () => call('dropUpdate', null) }, 'Clear all')] : []));

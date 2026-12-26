@@ -94,6 +94,7 @@ export function openMenu() {
         row('plus', 'New tab', act(() => newTab())),
         boot.private ? row('hat-glasses', 'New private tab', act(() => newTab(true))) : '',
         suite.menu ? suite.menu(act) : '',
+        row('notebook-pen', 'Notes, memos and journal', act(() => import('./notes.js').then((m) => m.openNotes()))),
         row('library', 'Bookmarks, later and history', act(() => openLibrary())),
         row('settings', 'Settings', act(() => import('./settings.js').then((m) => m.openSettings())))));
   }, { quiet: true });

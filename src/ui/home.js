@@ -7,10 +7,10 @@ import { treeFor, placeTree, drawTree, drawRoots, skyAt } from './tree.js';
 
 const NAMES = { launch: 'Launch', updates: 'Updates', tasks: 'To do', later: 'Saved for later', note: 'Note', focus: 'Focus', clocks: 'World clocks', open: 'Memory', shields: 'Shields today', recent: 'Recently closed' };
 /** The button beside a panel's name. */
-const LEADS = { updates: ['See all', 'open.updates'], later: ['See all', 'open.later'], open: ['Task manager', 'open.manager'] };
+const LEADS = { updates: ['See all', 'open.updates'], later: ['See all', 'open.later'], open: ['Task manager', 'open.manager'], note: ['All notes', 'open.notes'] };
 const h12 = () => app.settings['home.clock'] === '12';
 
-const link = (item, extra) => h('div.row', h('button.link', { onclick: (e) => call('go', item.url, e.ctrlKey || e.metaKey), title: item.url }, favicon(item.icon, item.url), h('span.title', item.title)), extra);
+const link = (item, extra) => h('div.row', h('button.link', { onclick: (e) => call('go', item.url, e.ctrlKey || e.metaKey), title: item.url }, favicon(item.icon, item.url), h('span.title', { translate: 'no' }, item.title)), extra);
 const empty = (text) => h('p.empty', text);
 
 /** Each panel returns its body and an update function. They only rebuild what they own. */
@@ -85,7 +85,7 @@ const PANELS = {
       const asleep = all.filter((t) => t.asleep).length;
       summary.textContent = `${bytes(total)} in use${all.length ? `, ${count(all.length, 'tab')}${asleep ? `, ${asleep} asleep` : ''}` : ''}`;
       const top = all.sort((a, b) => (mem.get(b.id) ?? 0) - (mem.get(a.id) ?? 0)).slice(0, 6);
-      list.replaceChildren(...top.map((t) => h('div.row', h('button.link', { onclick: () => call('activate', t.id) }, favicon(t.icon, t.url), h('span.title', t.title)),
+      list.replaceChildren(...top.map((t) => h('div.row', h('button.link', { onclick: () => call('activate', t.id) }, favicon(t.icon, t.url), h('span.title', { translate: 'no' }, t.title)),
         h('span.num', t.asleep ? 'Asleep' : bytes(mem.get(t.id) ?? 0)),
         t.asleep ? h('span.icon') : iconButton('moon', `Put ${t.title} to sleep`, () => call('sleep', t.id).then(() => setTimeout(this.update.bind(this), 400))))),
       all.length ? '' : empty('Pages you open show up here with the memory they use.'));
@@ -100,7 +100,7 @@ const PANELS = {
       n.replaceChildren(s.blocked.toLocaleString('en'), h('small', ' blocked'));
       rest.textContent = [s.https && `${count(s.https, 'page')} moved to HTTPS`, s.params && `${count(s.params, 'link')} cleaned`].filter(Boolean).join(', ') || `${s.total.toLocaleString('en')} since you started`;
       const max = s.hosts[0]?.[1] ?? 1;
-      list.replaceChildren(...s.hosts.map(([host, c]) => h('div.row.meter', { style: `--v:${c / max}` }, h('span.title', host), h('span.num', c.toLocaleString('en')))));
+      list.replaceChildren(...s.hosts.map(([host, c]) => h('div.row.meter', { style: `--v:${c / max}` }, h('span.title', { translate: 'no' }, host), h('span.num', c.toLocaleString('en')))));
     } };
   },
   later() {

@@ -4,6 +4,7 @@ import { commandField, GLYPH } from './bar.js';
 import { home, homeParts } from './home.js';
 import { settings, clearers } from './settings.js';
 import { library } from './library.js';
+import { notesPage } from './notes.js';
 import { masterForm } from './passwords.js';
 import { formChoices } from './forms.js';
 import { translatePanel } from './translate.js';
@@ -14,12 +15,15 @@ import { reader as readAloud } from './speak.js';
 import { readingRow } from './reading.js';
 import { outline } from '/shared/branches.js';
 import { BAR_BUTTONS } from '/shared/settings.js';
+import { speak } from './language.js';
+import { pickLanguage } from '/shared/language.js';
+import { isHere } from '/shared/here.js';
 import { laterTimes, sayWhen } from '/shared/when.js';
 
 const { ygg } = window;
 const $ = (id) => document.getElementById(id);
 const [root, side, bar, strip, panes, overlay] = ['app', 'side', 'bar', 'strip', 'panes', 'overlay'].map($);
-const PAGES = { home, settings, library, updates: updatesPage, manager: managerPage, error: errorPage, held: heldPage };
+const PAGES = { home, settings, library, updates: updatesPage, notes: notesPage, manager: managerPage, error: errorPage, held: heldPage };
 
 const current = () => app.state.tabs.find((t) => t.id === app.state.active);
 const space = () => app.state.spaces.find((s) => s.id === app.state.spaceId) ?? app.state.spaces[0];
@@ -72,7 +76,7 @@ side.append(h('div.grab', { 'aria-hidden': 'true', onpointerdown(e) {
 } }));
 
 const folded = new Set(); // Tabs whose branches are tucked away.
-const TAB_GLYPH = { home: 'house', settings: 'settings', library: 'library', updates: 'bell', manager: 'gauge' };
+const TAB_GLYPH = { home: 'house', settings: 'settings', library: 'library', updates: 'bell', notes: 'notebook-pen', manager: 'gauge' };
 
 function makeTab({ id }) {
   const el = h('div.tab', {
@@ -119,6 +123,7 @@ function drawTab(el, t) {
   body.toggleAttribute('aria-current', active);
   if (active) body.setAttribute('aria-current', 'page');
   body.title = `${t.title}${t.asleep && !t.page ? ' (asleep)' : ''}`;
+  el.querySelector('.title').setAttribute('translate', t.page ? 'yes' : 'no'); // What a site calls itself stays as it is.
   el.querySelector('.title').textContent = t.title;
   el.querySelector('.close').setAttribute('aria-label', `Close ${t.title}`);
   const face = JSON.stringify([t.icon, t.page, hostname(t.url), t.app?.icon, t.loading]);
@@ -264,7 +269,7 @@ function drawBar() {
   else {
     let u;
     try { u = new URL(t.url); } catch { /* blank */ }
-    address.replaceChildren(u && web && u.protocol === 'http:' ? h('span.warn', icon('lock-open', 14), 'Not secure') : '', h('span.host', u?.host.replace(/^www\./, '') || t.url), h('span.path', u?.host ? decode(u.pathname + u.search).replace(/^\/$/, '') : ''));
+    address.replaceChildren(u && web && u.protocol === 'http:' && !isHere(u.hostname) ? h('span.warn', icon('lock-open', 14), 'Not secure') : '', h('span.host', { translate: 'no' }, u?.host.replace(/^www\./, '') || t.url), h('span.path', { translate: 'no' }, u?.host ? decode(u.pathname + u.search).replace(/^\/$/, '') : ''));
   }
   reconcile(actions, app.state.actions, (a) => a.id, ({ id }) => {
     const el = h('button.icon', { onclick: () => { const r = el.getBoundingClientRect(); call('extensionClick', id, { x: r.x, y: r.y, width: r.width, height: r.height }); } }, h('span.face'), h('span.badge'));
@@ -674,6 +679,36 @@ function openShare({ id, host, items, sound }) {
   form.querySelector('input, button').focus();
 }
 
+/** Which device a page may use. The list keeps up with what's plugged in or found nearby. */
+const DEVICE = { usb: ['USB device', 'usb'], hid: ['controller or keyboard', 'keyboard'], serial: ['serial port', 'cable'], bluetooth: ['Bluetooth device', 'bluetooth'] };
+let deviceAsk = null;
+function openDevices({ id, kind, host, items, gone }) {
+  if (gone) { if (deviceAsk?.id === id) { dismissed = null; closeOverlay(); deviceAsk = null; } return; }
+  if (deviceAsk?.id !== id) {
+    const [what, sign] = DEVICE[kind];
+    const list = h('div.rows', { role: 'radiogroup', 'aria-label': 'Devices' });
+    const none = h('p.help', { role: 'status' });
+    const go = h('button.primary', { type: 'submit' }, 'Connect');
+    const form = h('form.floating.popover.devices', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'devices-h', onsubmit(e) {
+      e.preventDefault();
+      const choice = new FormData(form).get('device');
+      if (choice === null) return;
+      dismissed = null; closeOverlay(); deviceAsk = null;
+      call('useDevice', id, choice);
+    } }, h('h2', { id: 'devices-h' }, `${host} wants to use a ${what}`), h('p.help', 'It only learns about the one you pick, and can read from it and change it until you quit.'), list, none,
+    h('div.actions', h('button', { type: 'button', onclick: () => closeOverlay() }, 'Cancel'), go));
+    openOverlay(form);
+    dismissed = () => { deviceAsk = null; call('useDevice', id, null); };
+    deviceAsk = { id, show(now) {
+      reconcile(list, now, (x) => x.id, (x) => h('label.row.pick', h('input', { type: 'radio', name: 'device', value: x.id, required: true }), icon(sign, 18), h('span.title', { translate: 'no' })), (el, x) => { el.querySelector('.title').textContent = x.name; });
+      none.textContent = now.length ? '' : kind === 'bluetooth' ? 'Looking for devices nearby. Check that Bluetooth is on.' : 'Nothing suitable is connected. Plug it in and it will show here.';
+      go.disabled = !now.length;
+    } };
+    deviceAsk.show(items);
+    form.querySelector('input, button').focus();
+  } else deviceAsk.show(items);
+}
+
 async function openForms() {
   const found = await call('formOptions');
   if (!found) return;
@@ -689,10 +724,11 @@ async function openSite() {
   const allowed = Object.entries(s.permissions);
   const css = h('textarea', { rows: 3, value: s.css, placeholder: 'body { max-width: 60em }', 'aria-label': `CSS for ${s.site}`, spellcheck: 'false' });
   const panel = h('div.floating.popover', { role: 'dialog', 'aria-label': `Settings for ${s.site}` },
-    h('h2', s.site), h('p.help', s.secure ? 'Your connection is encrypted.' : 'This connection isn’t encrypted. Others on the network could read it.'),
+    h('h2', s.site), h('p.help', s.secure ? 'Your connection is encrypted.' : s.here ? 'This runs on your own computer, so nothing crosses a network.' : 'This connection isn’t encrypted. Others on the network could read it.'),
     h('div.setting', h('div', h('label.label', { for: 'site-on' }, 'Shields'), h('p.help', s.master ? 'Turn off if something on this site looks broken.' : 'Shields are off for all sites in Settings.')), h('input.switch', { id: 'site-on', type: 'checkbox', role: 'switch', checked: s.on, disabled: !s.master, onchange() { call('setSite', { on: this.checked }); closeOverlay(); } })),
     s.on ? h('div', h('h3', total ? `${total} blocked on this page` : 'Nothing blocked on this page'), h('div.rows.short', s.blocked.slice(0, 30).map(([host, n]) => h('div.row', h('span.title', host), h('span.num', String(n)))))) : '',
     allowed.length ? h('div', h('h3', 'Permissions'), h('div.rows', allowed.map(([what, ok]) => h('div.row', h('span.title', what), h('span.num', ok ? 'Allowed' : 'Not allowed')))), h('button.quiet', { onclick: () => { call('setSite', { permissions: null }); closeOverlay(); } }, 'Reset permissions')) : '',
+    s.devices.length ? h('div', h('h3', 'Devices it can use'), h('div.rows', s.devices.map((d) => h('div.row', h('span.title', { translate: 'no' }, d.name)))), h('button.quiet', { onclick: () => { call('forgetDevices'); closeOverlay(); } }, 'Disconnect them')) : '',
     s.secure && s.stay !== null ? h('div.setting', h('div', h('label.label', { for: 'site-stay' }, 'Keep running for messages'), h('p.help', 'Stays connected after you close it, so its notifications arrive. Uses some memory.')), h('input.switch', { id: 'site-stay', type: 'checkbox', role: 'switch', checked: s.stay, onchange() { call('toggleStay').then((now) => { this.checked = !!now; }); } })) : '',
     h('details', { open: !!s.css }, h('summary', 'Restyle this site'), css, h('div.actions', h('button', { onclick: () => { call('setSite', { css: css.value }); closeOverlay(); } }, 'Apply'))),
     h('div.actions', h('button.quiet', { onclick: () => { call('clearSite'); closeOverlay(); } }, 'Clear cookies and data for this site')));
@@ -736,6 +772,7 @@ on('theme', (d) => { app.dark = d; dress(); });
 on('hover', (u) => { hover = u; drawBar(); });
 on('notice', say);
 on('share', openShare);
+on('devices', openDevices);
 on('found', ({ index, total }) => { found.textContent = total ? `${index} of ${total}` : 'No matches'; });
 on('bar', (value) => (overlayOpen() ? closeOverlay() : openBar({ value: value ?? '' })));
 on('watch', (w) => { app.watch = w; drawSide(); refresh('home', 'updates'); });
@@ -761,9 +798,11 @@ on('unlockForms', (state) => openUnlock(state, () => call('resumeForm'), true));
 on('sync', () => { for (const [k, p] of mounted) if (/:(library|settings)$/.test(k)) p.sync?.(); });
 on('passwords', () => { for (const [k, p] of mounted) if (/:(library|settings)$/.test(k)) p.passwords?.(); });
 on('newSpace', () => openSpaces(true));
-on('section', (id) => setTimeout(() => { for (const [k, p] of mounted) if (/:(settings|library)$/.test(k)) p.go(id); }, 60));
+on('section', (id) => setTimeout(() => { for (const [k, p] of mounted) if (/:(settings|library|notes)$/.test(k)) p.go(id); }, 60));
+on('notes', () => { for (const [k, p] of mounted) if (k.endsWith(':notes')) p.notes(); });
 
 Object.assign(app, await call('boot'));
+await speak(pickLanguage(app.settings['look.language'], [app.language]));
 if (app.suite) { // See docs/ARCHITECTURE.md.
   const { join } = await import('/suite/ui/index.js');
   join({ PAGES, TAB_GLYPH, home: homeParts, menu: MAIN, foot: side.querySelector('.foot-tools'), glyphs: GLYPH, clearers });

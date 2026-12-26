@@ -26,6 +26,7 @@ From [Electron's security guide](https://www.electronjs.org/docs/latest/tutorial
 | Only load secure content | Pages are upgraded to HTTPS. Our own pages come from custom protocols on disk. |
 | No Node.js in pages, context isolation, sandbox | On for every view. |
 | Handle permission requests | Asked per site and per permission. Everything not listed is refused. |
+| Limit devices | A page never sees what is connected. It gets the one that's picked, for that site, until Yggdrasil quits. Settings, Privacy turns it off. |
 | Keep `webSecurity`, no insecure content or experimental features | Defaults kept. |
 | Content Security Policy | On the interface and reader view, which also forbid inline scripts. |
 | Limit navigation and new windows | Our own pages can't be navigated to by websites. New windows become tabs. |
@@ -42,6 +43,10 @@ Everything leaves a device as one file, sealed with AES-256-GCM under a key made
 - A device that has been removed still knows the code. To shut one out, turn sync off everywhere and start again with a new code.
 - Between devices on one network the file travels over plain HTTP. It stays sealed, but someone listening there could copy the token that allows replacing it, and so erase it. They still couldn't read or forge anything.
 - Passwords sync only if you turn that on, only while they're unlocked, and never with 1Password or Bitwarden in charge. Addresses and cards aren't synced.
+
+## Notes, memos and the journal
+
+Encrypted at rest with the system's keychain, or with a password of their own, stretched with scrypt. They lock after a while without use, and with the screen. Someone using your unlocked computer can read them unless you set that password. Private windows can't save to them. They sync only if you turn that on, and only while unlocked. The phone hides them from screenshots and the list of recent apps.
 
 ## Import and password managers
 

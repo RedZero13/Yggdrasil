@@ -134,7 +134,8 @@ section h2, .body h2 { font-size: 1.0625rem; font-weight: 640; letter-spacing: -
 .segments { display: flex; gap: 4px; padding: 4px; border-radius: min(calc(var(--radius) + 4px), 18px); background: var(--hover); }
 .segments button { flex: 1; min-height: 44px; padding: 4px 8px; text-align: center; font-weight: 600; border-radius: min(var(--radius), 14px); font-size: .9375rem; }
 .segments [aria-pressed="true"] { background: var(--raised); box-shadow: var(--lift); }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+:root[data-theme="dark"] .segments [aria-pressed="true"] { background: var(--press); box-shadow: inset 0 0 0 1px var(--field); }
+.actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .actions button, .answers button, .act { min-height: 48px; padding: 8px 20px; border-radius: min(var(--radius), 14px); background: var(--hover); font-weight: 620; }
 .act { flex: none; }
 .answers { display: grid; gap: 10px; }
@@ -190,3 +191,10 @@ dt { color: var(--soft); }
 @media (prefers-contrast: more) { :root { --line: var(--ink); --soft: var(--ink); --field: var(--ink); } }
 :root[data-contrast="more"] { --line: var(--ink); --soft: var(--ink); --field: var(--ink); }
 @media (forced-colors: active) { .switch, .segments button, .seat, .sheet { border: 1px solid; } .switch:checked { background: Highlight; } }
+
+/* Notes */
+textarea.long { min-height: 46dvh; line-height: 1.6; field-sizing: content; }
+.notes .value { padding: 4px 8px 12px 48px; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.notes .value[hidden] { display: none; }
+.day { display: grid; gap: 4px; font-size: .875rem; }
+.day input { min-height: 48px; padding: 8px 12px; background: var(--raised); border: 1px solid var(--field); border-radius: min(var(--radius), 14px); }

@@ -37,6 +37,7 @@ export async function phone({ kept = {}, boot = {}, answers = {}, dark = false, 
     if (m.do === 'boot') return { kept, dark, version: '0', device: 'Test phone', engine: '156', private: true, suite: !!process.env.YGG_SUITE_PHONE, isDefault: false, ...boot };
     if (m.do === 'lock') return `locked:${btoa(m.text)}`;
     if (m.do === 'unlock') return atob(m.text.slice(7));
+    if (m.do === 'confirm' && !answers.confirm) return true;
     if (m.do === 'http') { // What the Android code does: one plain request.
       const r = await fetch(m.url, { redirect: m.follow ? 'follow' : 'manual', method: m.method, headers: m.headers, ...(m.body && { body: Buffer.from(m.body, 'base64') }) });
       return { status: r.status, etag: r.headers.get('etag') ?? '', type: r.headers.get('content-type') ?? '', url: r.url, body: Buffer.from(await r.arrayBuffer()).toString('base64') };

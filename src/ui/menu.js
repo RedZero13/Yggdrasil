@@ -14,7 +14,7 @@ const MORE = {
 };
 export const MAIN = [
   ['open.history', 'History', 'history'], ['open.downloads', 'Downloads', 'download'], ['open.bookmarks', 'Bookmarks', 'bookmark'], '>passwords', '>tabs', ['open.extensions', 'Extensions', 'puzzle'], ['data.clear', 'Clear browsing data', 'trash-2'], '-',
-  ['open.updates', 'Updates', 'bell'], ['page.watch', 'Watch this page', 'bell-ring'], '-', 'zoom', '-',
+  ['open.notes', 'Notes', 'notebook-pen'], ['open.updates', 'Updates', 'bell'], ['page.watch', 'Watch this page', 'bell-ring'], '-', 'zoom', '-',
   ['page.print', 'Print', 'printer'], ['page.find', 'Find in page', 'search'], '>save', '>tools', '-', ['open.settings', 'Settings', 'settings'], ['open.profiles', 'Profiles', 'users'], ['open.sync', 'Sync', 'refresh-cw'], '>help', ['app.quit', 'Quit', 'log-out'],
 ];
 

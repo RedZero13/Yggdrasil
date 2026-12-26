@@ -3,6 +3,7 @@ import { ENGINES, parseCustomEngines, parseInput, hostOf, siteOf, TRACKING_NAMES
 import { DEFAULTS, isValid } from '/shared/settings.js';
 import { History } from '/shared/history.js';
 import { ask, tell, on, fromBase64, toBase64 } from './native.js';
+import { put, purge } from '/shared/notes.js';
 import { Syncer, web } from '/shared/syncer.js';
 
 export const boot = await ask('boot');
@@ -26,7 +27,10 @@ export function file(name, empty) {
   return f;
 }
 // Android may stop the app at any moment once it's out of sight.
-on('away', () => { for (const f of files) f.flush(); });
+const leaves = new Set();
+/** Runs when the app goes out of sight. */
+export const onAway = (then) => leaves.add(then);
+on('away', () => { for (const then of leaves) then(); for (const f of files) f.flush(); });
 
 export const saved = file('saved', { bookmarks: [], later: [], tasks: [], note: '' });
 const settingsFile = file('settings', {});
@@ -41,7 +45,7 @@ export const settings = {
   all: () => ({ ...DEFAULTS, ...settingsFile.data }),
 };
 /** Settings that only a phone has. */
-export const own = file('own', { safe: true, darken: false, zoom: 100, welcomed: false });
+export const own = file('own', { askNotes: true, safe: true, darken: false, zoom: 100, welcomed: false });
 export function setOwn(k, v) { own.data[k] = v; own.save(); apply(); changed(); }
 
 /** Tells the app's own code what it needs to know while pages load. */
@@ -98,6 +102,37 @@ async function send(url, { method, headers, body }) {
   return { status: r.status, ok: r.status >= 200 && r.status < 300, headers: { get: (k) => (k.toLowerCase() === 'etag' ? r.etag || null : null) }, arrayBuffer: async () => fromBase64(r.body).buffer };
 }
 
+// ── Notes, memos and the journal ── Written down only once the phone's keystore has locked them.
+
+class PhoneNotes {
+  store = file('notes', { locked: '' });
+  items = [];
+  isOpen = false;
+  /** Sync asks for these by the names a computer's vault has. */
+  vault = this;
+  get exists() { return !!this.store.data.locked; }
+  /** If the phone can't unlock what's there, it's left alone, and nothing is written over it. */
+  open() {
+    this.opening ??= (this.exists ? ask('unlock', { text: this.store.data.locked }).then((t) => { this.items = purge(JSON.parse(t)); }) : Promise.resolve())
+      .then(() => { this.isOpen = true; }, (err) => { this.opening = null; throw err; });
+    return this.opening;
+  }
+  /** One at a time, so that an older copy never lands after a newer one. */
+  changed() {
+    this.due = true;
+    this.writing ??= (async () => {
+      while (this.due) { this.due = false; const locked = await ask('lock', { text: JSON.stringify(this.items) }); this.store.data.locked = locked; this.store.save(); }
+      this.store.flush();
+    })().catch(() => { this.failed?.(); }).finally(() => { this.writing = null; });
+    changed();
+    return this.writing;
+  }
+  put(entry) { const kept = put(this.items, entry); if (kept) { this.changed(); sync.soon(); } return kept; }
+  set(id, how) { const n = this.items.find((x) => x.id === id); if (n) { how(n); n.changed = Date.now(); this.changed(); sync.soon(); } }
+  erase(id) { this.items = this.items.filter((x) => x.id !== id); this.changed(); sync.soon(); }
+}
+export const notes = new PhoneNotes();
+
 class PhoneSync extends Syncer {
   type = 'phone';
   system = 'android';
@@ -120,6 +155,7 @@ export const suite = {};
 export const nameOf = (url) => suite.nameOf?.(url) ?? hostOf(url).replace(/^www\./, '');
 export const sync = new PhoneSync({
   saved, settings, history, suite,
+  notes,
   passwords: { here: false }, // The phone's own password manager fills those in.
   savedChanged: () => { saved.save(); changed(); }, refreshAll: changed, broadcast: () => {}, applySettings: () => { apply(); },
 }, file('sync', {}));

@@ -150,6 +150,45 @@ test('nothing overflows on a small phone with large text', async () => {
   } finally { await p.close(); }
 });
 
+test('notes are locked, covered and put away', async () => {
+  let yes = false; let asked = 0;
+  const p = await phone({ kept: { ...known }, answers: { confirm: () => { asked++; return yes; } } });
+  const open = async () => { await p.press('Menu'); await p.press('Notes, memos and journal'); };
+  try {
+    await open(); await p.page.waitForTimeout(200);
+    assert.equal(await p.page.locator('dialog.notes').count(), 0, 'not without the screen lock');
+    await p.say('back'); yes = true;
+    await open(); await audit(p, 'notes, empty');
+    await p.press('New note'); await p.page.getByLabel('Title').fill('Harbour'); await p.page.locator('textarea.long').fill('Ask Ines about the wall'); await audit(p, 'a note'); await p.say('back');
+    await shown(p, 'Harbour');
+    await p.press('Memos'); await p.press('New memo'); await p.page.getByLabel('What it is').fill('Front door'); await p.page.getByLabel('What to remember').fill('4471#'); await audit(p, 'a memo'); await p.press('Save');
+    await shown(p, 'Front door');
+    assert.ok(!(await p.page.content()).includes('4471'));
+    await p.press('Show Front door'); await shown(p, '4471#'); await audit(p, 'memos');
+    await p.press('Journal'); await p.press('Write today'); await p.page.locator('textarea.long').fill('Fog until ten.');
+    assert.equal(p.told.findLast((m) => m.do === 'secret').on, true, 'hidden from recent apps');
+    await p.say('away');
+    await until(async () => await p.page.locator('dialog.notes').count() === 0, 'put away');
+    const before = asked;
+    await open(); await until(() => asked === before + 1, 'asked again');
+    await p.press('Journal'); await shown(p, 'Fog until ten.'); await audit(p, 'journal');
+    await p.press('Notes'); await p.press(/Harbour/); await p.press('Delete'); await p.press('Deleted'); await p.press(/Harbour/); await audit(p, 'a deleted note'); await p.press('Bring it back');
+    await p.press('Notes'); await shown(p, 'Harbour');
+    await until(() => JSON.parse(p.kept.notes ?? '{}').locked, 'written');
+    assert.doesNotMatch(JSON.stringify(p.kept), /Harbour|Ines|4471|Fog/);
+    assert.deepEqual(p.problems, []);
+  } finally { await p.close(); }
+});
+
+test('notes the phone can’t unlock are left as they are', async () => {
+  const kept = { ...known, notes: JSON.stringify({ locked: 'locked:%%%' }) };
+  const p = await phone({ kept, answers: {} });
+  try {
+    await p.press('Menu'); await p.press('Notes, memos and journal'); await p.page.waitForTimeout(300);
+    assert.equal(JSON.parse(p.kept.notes).locked, 'locked:%%%');
+  } finally { await p.close(); }
+});
+
 test('two phones sync through a server, and a code can be scanned', async () => {
   const [a, code] = [await phone({ kept: { ...known, saved: JSON.stringify({ bookmarks: [{ id: 'm', url: 'https://mine.example/', title: 'Mine', at: 5 }] }) } }), newCode()];
   // A picture of the code, held in front of the second phone's camera.
