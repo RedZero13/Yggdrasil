@@ -7,7 +7,7 @@ import { derive, Noise, undigits } from '../src/main/passkeys/hybrid.js';
 const sha = (b) => createHash('sha256').update(b).digest();
 /** One WebSocket, as the relay holds it. Frames under 64 KB, which is all a passkey needs. */
 function socket(req, stream, onMessage) {
-  stream.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Protocol: ${req.headers['sec-websocket-protocol']}\r\nSec-WebSocket-Accept: ${createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`);
+  stream.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n${req.headers['sec-websocket-protocol'] ? `Sec-WebSocket-Protocol: ${req.headers['sec-websocket-protocol']}\r\n` : ''}Sec-WebSocket-Accept: ${createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')}\r\n\r\n`);
   let held = Buffer.alloc(0);
   stream.on('error', () => {});
   stream.on('data', (d) => {

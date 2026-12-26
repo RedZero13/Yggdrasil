@@ -16,7 +16,8 @@ export class Push {
   constructor(browser, store) {
     Object.assign(this, { browser, store, notes: new Map(), clicks: new Map(), quiet: new Map() });
     store.data.sites ??= []; // { id, scope, partition, endpoint, key, secret, public, auth, at }
-    this.service = new Service({ open: (url) => new WebSocket(url, { protocols: ['push-notification'] }), memory: store.data, save: () => store.save() });
+    // No protocol is named: Mozilla's server doesn't answer to one, and a WebSocket has to give up then.
+    this.service = new Service({ open: (url) => new WebSocket(url), memory: store.data, save: () => store.save() });
     this.service.on('message', (m) => this.arrive(m).catch((err) => console.warn('Push:', err.message)));
     this.service.on('lost', () => { store.data.sites = []; store.save(); this.tell(); }); // Sites ask again when they're next opened.
   }

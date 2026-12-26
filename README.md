@@ -116,7 +116,7 @@ Only when you ask, or turn it on:
 - **Collections on a phone** can be read and opened there, but are made on a computer.
 - **Watching pages:** pages that refuse automated visits, or show a puzzle first, can't be watched.
 - **Importing passwords on Windows:** Chromium browsers there don't let other apps read them, so use their CSV export.
-- **Notifications** arrive while Yggdrasil is running. On Windows and Linux, turn on “Keep listening after the last window closes” to keep it in the tray. Sites that don't use push messages can be kept running instead, which uses some memory.
+- **Notifications** arrive while Yggdrasil is running. On Windows and Linux, turn on “Keep listening after the last window closes” to keep it in the tray. Sites that don't use push messages can be kept running instead, which uses some memory. A network that only lets traffic out through a proxy blocks them.
 - **On Android** there are no extensions and no translation on the phone itself, and rules that go by what an element says (`:has-text`) are ignored. The scripts that take ads out of video players run there too.
 - **Sharing in calls:** sound can be shared from a tab, and on Windows from a whole screen. On Macs with macOS 15 or later the system's own picker is used, which doesn't offer single tabs.
 - **Devices:** a site can use the USB, Bluetooth, serial or HID device you pick, until you quit. A Bluetooth device that needs a code has to be paired in your system's settings first. Not on Android.
