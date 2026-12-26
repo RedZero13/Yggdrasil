@@ -51,6 +51,7 @@ export function library() {
       const items = app.saved.bookmarks.filter((x) => match(x) || (query && x.folder?.toLowerCase().includes(query)));
       const line = (b) => row(b, null,
         iconButton('house', b.home ? `Remove ${b.title} from Home` : `Show ${b.title} on Home`, () => call('bookmark', b.id, { home: !b.home }), { 'aria-pressed': String(b.home) }),
+        iconButton('pencil', `Edit ${b.title}`, () => window.dispatchEvent(new CustomEvent('edit-mark', { detail: b.id }))),
         iconButton('trash-2', `Delete ${b.title}`, () => call('bookmark', b.id, null)));
       const folders = [...Map.groupBy(items, (x) => x.folder ?? '')].sort(([x], [y]) => (x !== '') - (y !== '') || x.localeCompare(y));
       list.replaceChildren(...folders.flatMap(([name, xs]) => {

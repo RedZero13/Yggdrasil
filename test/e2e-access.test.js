@@ -9,7 +9,7 @@ let net;
 let k;
 before(async () => {
   net = await serve({ 'a.org/': '<title>A page</title><h1>A</h1>', 'b.org/': '<title>Bee</title>', 'c.org/': '<title>Sea</title>' });
-  k = await launch({ port: net.port, settings: { 'shields.https': false, 'home.name': 'Ada' } });
+  k = await launch({ port: net.port, settings: { 'shields.https': false, 'home.name': 'Ada', 'tabs.marks': true } });
   await k.call('addBookmark', { text: 'a.org', title: 'A site', home: true });
   await k.call('addTask', 'Call Sam tomorrow 3pm');
   await k.call('addTask', 'Something overdue');

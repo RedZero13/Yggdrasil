@@ -148,6 +148,16 @@ form.stack .help, form.stack .problem { margin: 0; }
 .problem:empty { display: none; }
 .secret { font: 12.5px ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace; -webkit-user-select: text; user-select: text; }
 
+#marks { display: flex; align-items: center; gap: 2px; height: 34px; flex: none; margin-top: -8px; padding: 0 12px 4px 4px; overflow: hidden; background: var(--frame); }
+#marks[hidden] { display: none; }
+#marks button { display: flex; align-items: center; gap: 7px; min-width: 24px; max-width: 190px; height: 28px; flex: none; padding: 0 9px; border-radius: min(var(--radius), 8px); font-size: 13px; }
+#marks button:hover, #marks .over { background: var(--hover); }
+#marks .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#marks svg { color: var(--soft); flex: none; }
+#marks p { padding: 0 9px; color: var(--soft); font-size: 13px; }
+#marks .more { margin-inline-start: auto; }
+#marks .out { visibility: hidden; position: absolute; }
+
 #strip { background: var(--frame); }
 #strip > * { display: flex; align-items: center; gap: 10px; padding: 0 12px 8px; }
 #strip .find input { width: 260px; }
@@ -589,11 +599,11 @@ form.edit { padding: 12px 0; max-width: 420px; }
 
 /* Contrast */
 :root[data-contrast="more"] { --soft: var(--ink); --line: color-mix(in oklch, var(--ink) 55%, transparent); --field: var(--ink); }
-:root[data-contrast="more"][data-frame="deep"] :is(#side, #bar, #strip, .beside) { --soft: var(--ink); --line: color-mix(in oklch, var(--ink) 55%, transparent); --field: var(--ink); --frame: oklch(.17 .02 var(--hue)); }
+:root[data-contrast="more"][data-frame="deep"] :is(#side, #bar, #marks, #strip, .beside) { --soft: var(--ink); --line: color-mix(in oklch, var(--ink) 55%, transparent); --field: var(--ink); --frame: oklch(.17 .02 var(--hue)); }
 :root[data-contrast="more"] :is(.panel, .update, .source, .card, .where) { outline: 1px solid var(--line); }
 @media (prefers-contrast: more) {
   :root { --soft: var(--ink); --line: color-mix(in oklch, var(--ink) 55%, transparent); --field: var(--ink); }
-  :root[data-frame="deep"] :is(#side, #bar, #strip, .beside) { --soft: var(--ink); --field: var(--ink); }
+  :root[data-frame="deep"] :is(#side, #bar, #marks, #strip, .beside) { --soft: var(--ink); --field: var(--ink); }
   :is(.panel, .update, .source, .card, .where) { outline: 1px solid var(--line); }
 }
 @media (forced-colors: active) {

@@ -57,6 +57,8 @@ export const SECTIONS = [
     { key: 'tabs.position', type: 'choice', default: 'left', label: 'Tab strip', options: opt(['left', 'Left'], ['right', 'Right'], ['top', 'Top']) },
     { key: 'tabs.width', type: 'range', default: 264, min: 200, max: 440, label: 'Sidebar width' },
     { key: 'tabs.rail', type: 'toggle', default: false, label: 'Collapse the sidebar to icons' },
+    { key: 'tabs.marks', type: 'toggle', default: false, label: 'Bookmarks bar', help: 'Your bookmarks and their folders in a row under the address.' },
+    { key: 'tabs.swipe', type: 'toggle', default: true, label: 'Swipe between pages', help: 'On a Mac, two fingers sideways on the trackpad go back and forward.' },
     { key: 'tabs.restore', type: 'toggle', default: true, label: 'Reopen tabs at launch', help: 'Restored tabs stay asleep until you open them.' },
     { key: 'tabs.nextTo', type: 'toggle', default: true, label: 'Open new tabs next to the current one' },
   ] },

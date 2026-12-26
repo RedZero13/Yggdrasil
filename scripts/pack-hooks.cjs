@@ -14,14 +14,18 @@ function widevineSign(dir, { packager }) {
 }
 
 exports.afterPack = async (context) => {
+  // castLabs signs its own engine with this one set of fuses, all eight as they are here, or untouched. Any other is refused.
   await context.packager.addElectronFuses(context, {
     version: '1', // FuseVersion.V1
     0: false, // RunAsNode
     1: true, // EnableCookieEncryption
     2: false, // EnableNodeOptionsEnvironmentVariable
     3: false, // EnableNodeCliInspectArguments
+    4: true, // EnableEmbeddedAsarIntegrityValidation: on Mac and Windows the app won't start if its code was altered.
     5: true, // OnlyLoadAppFromAsar
-    resetAdHocDarwinSignature: context.electronPlatformName === 'darwin',
+    6: false, // LoadBrowserProcessSpecificV8Snapshot
+    7: true, // GrantFileProtocolExtraPrivileges
+    resetAdHocDarwinSignature: context.electronPlatformName === 'darwin' && process.platform === 'darwin', // Packed elsewhere, it's signed afterwards.
   });
   const { electronPlatformName: os, appOutDir } = context;
   if (os === 'darwin' || (os === 'win32' && !process.env.CSC_LINK)) widevineSign(appOutDir, context);

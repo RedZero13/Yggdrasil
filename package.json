@@ -87,6 +87,8 @@
       "extendInfo": {
         "NSMicrophoneUsageDescription": "Websites you allow can use the microphone.",
         "NSCameraUsageDescription": "Websites you allow can use the camera.",
+        "NSLocationUsageDescription": "Websites you allow can know your location.",
+        "NSLocationWhenInUseUsageDescription": "Websites you allow can know your location.",
         "NSLocalNetworkUsageDescription": "Sync can reach your other devices on this network, and you can open pages on it."
       },
       "artifactName": "${productName}-${version}-mac-${arch}.${ext}"

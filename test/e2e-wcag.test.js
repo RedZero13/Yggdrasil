@@ -7,7 +7,7 @@ import { launch, serve, wait } from './harness.js';
 let net; let k;
 before(async () => {
   net = await serve({ 'a.org/': '<title>A page</title><h1>A</h1><p>Words</p>', 'b.org/': '<title>Bee</title>', 'router.lan/': { status: 401, headers: { 'www-authenticate': 'Basic realm="x"' }, body: '' } });
-  k = await launch({ port: net.port, settings: { 'shields.https': false, 'look.still': true } });
+  k = await launch({ port: net.port, settings: { 'shields.https': false, 'look.still': true, 'tabs.marks': true } });
   await k.call('addBookmark', { text: 'a.org', title: 'A site', home: true });
   await k.call('addTask', 'Call Sam tomorrow 3pm');
   await k.go('http://a.org/');
@@ -18,6 +18,7 @@ const command = (name) => () => k.call('command', name);
 const SCREENS = {
   page: command('tab.next'), home: command('tab.new'), menu: command('bar.menu'), bar: command('bar.open'), updates: command('open.updates'), manager: command('open.manager'),
   bookmarks: command('open.bookmarks'), history: command('open.history'), downloads: command('open.downloads'), passwords: command('open.passwords'),
+  'edit bookmark': () => k.main(() => { const w = globalThis.yggBrowser.lastWindow; w.sendFocused('editMark', globalThis.yggBrowser.bookmarks[0].id); }),
   worlds: () => k.ui.locator('.space').first().click(), 'new world': command('space.new'), profiles: command('open.profiles'), settings: command('open.settings'),
   share: () => k.main(() => globalThis.yggBrowser.lastWindow.send('share', { id: 'x', host: 'meet.example', sound: true, items: [{ id: 'screen:1', kind: 'screen', name: 'Whole screen', picture: null, sound: true }, { id: 'tab:1', kind: 'tab', name: 'Notes', picture: null, url: 'http://a.org/', sound: true }] })),
   'sign in': async () => { await k.call('go', `http://router.lan/?${Date.now()}`); await k.ui.locator('.signin').waitFor(); },

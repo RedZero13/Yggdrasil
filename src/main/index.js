@@ -37,8 +37,9 @@ import { parseWhen, sayWhen } from '../shared/when.js';
 import { Profiles } from './profiles.js';
 import { WebApps } from './webapps.js';
 import { toBookmarksHtml } from '../shared/bookmarks.js';
+import { folderName } from '../shared/marks.js';
 import { say, sayMenu, setLanguage, wordsOf } from './language.js';
-import { pickLanguage } from '../shared/language.js';
+import { locale, pickLanguage } from '../shared/language.js';
 import { findBrowsers, merge, readBrowser, readFile } from './importer.js';
 
 const ROOT = path.join(import.meta.dirname, '../..');
@@ -128,8 +129,9 @@ class Browser {
     this.windows = new Set();
     this.memory = new Memory(this);
     this.tabsByContents = new Map();
+    this.closedWindows = []; // { at, saved }, until quit
     this.focus = null;
-    this.downloads = new Downloads(store('downloads', []), this.settings, () => this.broadcast('downloads', this.downloads.list()));
+    this.downloads = new Downloads(store('downloads', []), this.settings, () => { this.broadcast('downloads', this.downloads.list()); const p = this.downloads.progress(); for (const w of this.windows) if (!w.win.isDestroyed()) w.win.setProgressBar(p); });
     this.added = new AddedLists(store('lists', []), path.join(dir, 'yggdrasil', 'lists'));
     this.shields = new Shields({ settings: this.settings, sites: this.sites, added: this.added, bundled: path.join(ROOT, 'resources/filters'), cache: path.join(dir, 'yggdrasil', 'filters') });
     this.dangers = new Dangers({ settings: this.settings, bundled: path.join(ROOT, 'resources/filters'), cache: path.join(dir, 'yggdrasil', 'filters') });
@@ -233,9 +235,9 @@ class Browser {
 
   // ── Windows and spaces ────────────────────────────────────────────────
 
-  newWindow({ isPrivate = false, url = null, saved = null, webapp = null } = {}) {
+  newWindow({ isPrivate = false, url = null, saved = null, webapp = null, tab = null } = {}) {
     if (!isPrivate && !webapp) this.keepSession = false;
-    const w = new Window(this, { isPrivate, saved, webapp });
+    const w = new Window(this, { isPrivate, saved, webapp, tab });
     this.windows.add(w);
     this.lastWindow = w;
     if (url) w.load(w.current, url);
@@ -251,7 +253,16 @@ class Browser {
     return saved.map((x) => this.newWindow({ saved: x })).at(-1);
   }
 
+  /** Moves a tab to another window, or one of its own. The page keeps running: a video plays on and typing stays. */
+  handOver(tab, from, { to = null, before = null, at = null } = {}) {
+    if (!from.plain || from.get(tab?.id) !== tab || to === from || (to && !to.plain) || (!to && from.tabs.length < 2)) return;
+    const { width, height } = from.win.getNormalBounds();
+    from.letGo(tab);
+    if (to) { to.takeIn(tab, before); to.win.focus(); } else this.newWindow({ tab, saved: { bounds: { width, height, ...at }, spaceId: tab.spaceId } });
+  }
+
   windowClosing(w) {
+    if (w.plain && !this.quitting && w.tabs.some((t) => t.url && !t.page) && [...this.windows].filter((x) => x.plain).length > 1) { this.closedWindows.push({ at: Date.now(), saved: w.serialize() }); this.closedWindows.splice(0, this.closedWindows.length - 10); }
     // Closing the last normal window should bring its tabs back next time.
     if (w.plain && [...this.windows].filter((x) => x.plain).length === 1) { this.saveSession(true); this.keepSession = true; }
   }
@@ -467,6 +478,22 @@ class Browser {
     return { bookmarks: bookmarks.map(icon), later: later.map(icon), tasks, note, snoozed: snoozed.map(icon), suite: this.suite.keeps() };
   }
 
+  /** Every page in this world, in a folder named after today. */
+  bookmarkAll(w) {
+    if (w.isPrivate) return;
+    const folder = say(`Tabs, ${new Date().toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })}`);
+    const fresh = w.inSpace().filter((t) => !t.page && HTTP.test(t.url) && !this.isBookmarked(t.url));
+    for (const t of fresh) this.bookmarks.push({ id: randomUUID(), url: t.url, title: t.title || t.url, folder, at: Date.now(), home: false });
+    w.send('notice', { text: fresh.length ? `${fresh.length} ${fresh.length === 1 ? 'tab' : 'tabs'} bookmarked.` : 'These are all bookmarked already.' });
+    this.savedChanged();
+    this.refreshAll();
+  }
+
+  async openFile(w) {
+    const { canceled, filePaths } = await dialog.showOpenDialog(w.win, { properties: ['openFile', 'multiSelections'] });
+    if (!canceled) openLinks(this, filePaths);
+  }
+
   toggleBookmark(w) {
     const t = w.current;
     const url = readerSource(t.url) ?? t.url;
@@ -639,7 +666,7 @@ class Browser {
 
   async clearData({ since = 0, history = false, site = false, suite = false }) {
     if (suite && Suite.partition) await this.sessions.clear([Suite.partition]);
-    if (history) { this.history.clear(since); if (!since) { this.icons.data = {}; this.icons.save(); } }
+    if (history) { this.closedWindows = []; for (const w of this.windows) if (!w.isPrivate) w.closed = []; this.history.clear(since); if (!since) { this.icons.data = {}; this.icons.save(); } }
     if (site) await this.sessions.clear(this.partitions());
   }
 
@@ -749,7 +776,30 @@ const api = (b) => ({
   close: (w, id) => w.close(id),
   sleep: (w, id) => w.sleep(id),
   reopen: (w, i) => w.reopen(i),
-  move: (w, id, before, space) => w.move(id, before, space),
+  move: (w, id, before, space) => {
+    const from = w.get(id) ? w : [...b.windows].find((x) => x.get(id));
+    if (from === w) w.move(id, before, space); else if (from) b.handOver(from.get(id), from, { to: w, before });
+  },
+  /** Dragged out of its window and let go somewhere else on the screen. */
+  tearOff: (w, id, x, y) => {
+    const { x: l, y: t, width, height } = w.win.getBounds();
+    if (![x, y].every(Number.isFinite) || (x >= l && x <= l + width && y >= t && y <= t + height)) return;
+    b.handOver(w.get(id), w, { at: { x: Math.round(x - 120), y: Math.round(Math.max(0, y - 20)) } });
+  },
+  trailMenu: (w, way, at) => w.trailMenu(way === 'back' ? 'back' : 'forward', at),
+  marksMenu: (w, o) => w.marksMenu({ path: typeof o?.path === 'string' ? o.path : null, from: Number(o?.from) || 0, at: o?.at }),
+  markMenu: (w, id) => w.markMenu(id),
+  /** Puts a bookmark before another, or last. */
+  moveMark: (_w, id, before) => {
+    const list = b.bookmarks;
+    const x = list.find((y) => y.id === id);
+    const next = list.find((y) => y.id === before);
+    if (!x || x === next) return;
+    list.splice(list.indexOf(x), 1);
+    if (next) { x.folder = next.folder; list.splice(list.indexOf(next), 0, x); } else { delete x.folder; list.push(x); }
+    b.savedChanged();
+  },
+  markTab: (w, id) => { const t = w.get(id); const url = t && (readerSource(t.url) ?? t.url); if (!HTTP.test(url ?? '') || t.page || b.isBookmarked(url)) return; b.bookmarks.push({ id: randomUUID(), url, title: t.title || url, at: Date.now(), home: false }); b.savedChanged(); b.refreshAll(); },
   tabMenu: (w, id) => w.tabMenu(id),
   groupMenu: (w, id) => w.groupMenu(id),
   group: (w, ids, into, look) => w.group([ids].flat(), into, { name: str(look?.name, 40) }),
@@ -793,6 +843,7 @@ const api = (b) => ({
   },
   split: (w, id) => w.toggleSplit(id),
   proceedDanger: (w) => { const t = w.current; if (t.error?.kind !== 'danger') return; b.dangers.trusted.add(t.error.listed); w.load(t, t.error.url); },
+  proceedCertificate: (w) => { const t = w.current; if (t.error?.kind !== 'certificate' || !t.badCert || hostOf(t.error.url) !== t.badCert.host) return; b.sessions.certificates.add(`${t.badCert.host} ${t.badCert.print}`); w.load(t, t.error.url); },
   proceedInsecure: (w) => { const t = w.current; if (t.error?.kind !== 'insecure') return; b.sessions.insecure.add(hostOf(t.error.url)); w.load(t, t.error.url); },
   answer: (w, id, allow, remember, typed) => w.answer(id, allow, remember, typed),
   useDevice: (w, id, choice) => b.devices.answer(w, id, choice),
@@ -981,6 +1032,8 @@ const api = (b) => ({
       const x = b.bookmarks.find((y) => y.id === id);
       if (x && typeof patch.home === 'boolean') x.home = patch.home;
       if (x && typeof patch.title === 'string') x.title = str(patch.title, 200).trim() || x.title;
+      if (x && typeof patch.folder === 'string') { const f = folderName(patch.folder); if (f) x.folder = f; else delete x.folder; }
+      if (x && typeof patch.url === 'string') { const r = b.resolve(str(patch.url)); if (r?.type === 'url' && HTTP.test(r.url)) x.url = r.url; else return false; }
     }
     b.savedChanged();
     b.refreshAll();
@@ -1072,7 +1125,7 @@ else {
       return {
         harden: { seed: on && settings.get('shields.fingerprint') ? shields.noiseSeed(top) : null, gpc: settings.get('privacy.gpc') },
         drm: !browser.drm.on,
-        ...(on ? shields.cosmetics(url, null) : null), css: url === top ? sites.get(top).css : undefined, cosmetic: on, standalone: !!tab?.win.webapp, notes: sites.get(top).permissions?.notifications === true,
+        ...(on ? shields.cosmetics(url, null) : null), css: url === top ? sites.get(top).css : undefined, cosmetic: on, swipe: (mac || !!process.env.YGG_SWIPE) && url === top && !!tab && settings.get('tabs.swipe'), standalone: !!tab?.win.webapp, notes: sites.get(top).permissions?.notifications === true,
       };
     };
     ipcMain.on('page:boot', (e, claimed) => {
@@ -1091,6 +1144,12 @@ else {
       else if (o) { if (o.win.win.isMinimized()) o.win.win.restore(); o.win.win.show(); o.win.win.focus(); o.win.activate(o.tab.id); }
     });
     ipcMain.on('page:dirty', (e) => { const o = browser.tabsByContents.get(e.sender.id); if (o) o.tab.dirty = true; });
+
+    ipcMain.on('page:swipe', (e, way) => {
+      const o = browser.tabsByContents.get(e.sender.id);
+      if (!o || e.senderFrame !== e.sender.mainFrame || o.win.active !== o.tab.id || !browser.settings.get('tabs.swipe')) return;
+      if (way === 'back') o.win.back(); else if (way === 'forward') o.win.forward();
+    });
 
     ipcMain.on('page:manifest', (e, href) => {
       const o = browser.tabsByContents.get(e.sender.id);
@@ -1119,7 +1178,23 @@ else {
   app.on('activate', () => { if (browser?.started && !browser.windows.size) browser.normalWindow(); });
   app.on('window-all-closed', () => { if (browser?.stay.list.length) browser.stay.check(); else if (!mac) app.quit(); });
   app.on('web-contents-created', (_e, wc) => wc.on('will-attach-webview', (ev) => ev.preventDefault()));
-  app.on('certificate-error', (_e, _wc, _url, _err, _cert, done) => done(false));
+  // Routers and test servers on this network sign for themselves. Only those can be let through, one certificate at a time, until quit.
+  app.on('certificate-error', (e, wc, url, _err, cert, done) => {
+    e.preventDefault();
+    const host = hostOf(url);
+    const tab = browser?.tabFor(wc)?.tab;
+    if (tab) tab.badCert = isLocalHost(host) ? { host, print: cert.fingerprint } : null;
+    done(isLocalHost(host) && !!browser?.sessions.certificates.has(`${host} ${cert.fingerprint}`));
+  });
+  // A site that wants proof of who you are from a certificate on this computer. Never sent without asking.
+  app.on('select-client-certificate', (e, wc, url, list, reply) => {
+    e.preventDefault();
+    const owner = wc && browser?.tabFor(wc);
+    if (!owner || !list.length) { reply(); return; }
+    const some = list.slice(0, 8);
+    dialog.showMessageBox(owner.win.win, { type: 'question', message: say(`${hostOf(url)} asks for a certificate`), detail: say('It would tell the site who you are.'), buttons: [...some.map((c) => `${c.subjectName} (${c.issuerName})`), say('Don’t send one')], defaultId: some.length, cancelId: some.length })
+      .then(({ response }) => reply(some[response])).catch(() => reply());
+  });
 
   let done = false;
   // A site, or the way to it, that asks for a name and password itself: routers, printers, company proxies.

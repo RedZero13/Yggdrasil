@@ -1,7 +1,7 @@
 import { BaseWindow, dialog, Menu, WebContentsView, clipboard, shell } from 'electron';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { matchesDomain, siteOf, hostOf } from '../shared/url.js';
+import { matchesDomain, siteOf, hostOf, isLocalHost } from '../shared/url.js';
 import { isHere } from '../shared/here.js';
 import { say, sayMenu } from './language.js';
 import { storeId } from '../shared/extensions.js';
@@ -11,17 +11,21 @@ import { Suite } from './suite.js';
 import { inScope } from '../shared/webapps.js';
 import { pickCode } from './watch.js';
 import { laterTimes, sayWhen } from '../shared/when.js';
+import { marksTree } from '../shared/marks.js';
 
 const UI_PRELOAD = path.join(import.meta.dirname, '../preload/ui.cjs');
 const mac = process.platform === 'darwin';
 const TITLES = { home: 'New tab', settings: 'Settings', library: 'Library', updates: 'Updates', manager: 'Task manager', notes: 'Notes', ...Suite.titles };
 const INTERNAL = /^(file|ygg|ygg-[a-z]+):/; // Addresses a web page may not open.
 
+/** Finds the video or sound that was right-clicked and does something with it. */
+const mediaCode = (src, code) => `(async () => { const all = [...document.querySelectorAll('video, audio')]; const m = all.find((x) => (x.currentSrc || x.src) === ${JSON.stringify(src)}) ?? all[0]; if (m) await (${code}); })()`;
+
 const HUES = [255, 25, 145, 60, 300, 205, 345, 95];
 
 /** One browser window: a transparent interface view, plus one sandboxed view per awake tab. */
 export class Window {
-  constructor(browser, { isPrivate = false, saved = null, webapp = null } = {}) {
+  constructor(browser, { isPrivate = false, saved = null, webapp = null, tab = null } = {}) {
     this.browser = browser;
     this.id = randomUUID();
     this.isPrivate = isPrivate;
@@ -52,6 +56,7 @@ export class Window {
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.on('before-input-event', (e, input) => this.onKey(e, input));
     wc.on('render-process-gone', () => wc.reload());
+    wc.on('context-menu', (_e, p) => { this.fieldMenu(p).catch(() => {}); });
     wc.once('did-finish-load', () => { wc.setZoomFactor(browser.scale()); this.win.show(); this.focusContent(); });
     wc.loadURL('ygg://ui/index.html');
 
@@ -68,7 +73,7 @@ export class Window {
 
     for (const t of saved?.tabs ?? []) this.tabs.push(this.makeTab({ ...t, asleep: !t.page, id: t.id }));
     const first = this.tabs.find((t) => t.id === saved?.active) ?? this.tabs.find((t) => t.spaceId === this.spaceId);
-    if (first) this.activate(first.id); else this.open(webapp ? { url: webapp.url } : {});
+    if (tab) this.takeIn(tab); else if (first) this.activate(first.id); else this.open(webapp ? { url: webapp.url } : {});
     this.fit();
   }
 
@@ -127,6 +132,7 @@ export class Window {
   attach(tab, view) {
     const wc = view.webContents;
     tab.view = view;
+    Object.defineProperty(tab, 'win', { value: this, writable: true, configurable: true, enumerable: false }); // Whoever holds the tab now. It can move to another window.
     tab.asleep = false;
     view.setBackgroundColor('#ffffff');
     view.setBorderRadius(this.browser.settings.get('look.radius'));
@@ -140,73 +146,76 @@ export class Window {
     this.browser.sessions.applyWebRTC(wc);
     this.browser.devices.watch(wc, wc.session);
 
-    const set = (patch) => { Object.assign(tab, patch); this.changed(); };
+    const set = (patch) => { Object.assign(tab, patch); tab.win.changed(); };
     wc.on('did-start-navigation', (d) => {
       if (!d.isMainFrame || d.isSameDocument) return;
       if (d.url.startsWith('chrome-error:')) return;
       tab.going = d.url;
-      this.browser.share.drop(tab); this.browser.devices.drop(tab);
+      tab.win.browser.share.drop(tab); tab.win.browser.devices.drop(tab);
       tab.blocked = {}; tab.cleanedAt = 0; tab.toldHeavy = false; tab.dirty = false; tab.hover = ''; tab.stale = false; tab.form = null; tab.key = null; tab.fields = null; tab.manifest = null;
-      this.asks = this.asks.filter((a) => (a.tab === tab && !a.lasting ? (a.reply(false), false) : true));
+      tab.win.asks = tab.win.asks.filter((a) => (a.tab === tab && !a.lasting ? (a.reply(false), false) : true));
       set({ error: null });
     });
     const arrived = (url) => {
       if (url.startsWith('chrome-error:')) return;
-      if (!this.focusBlocks(url)) tab.held = null;
+      if (!tab.win.focusBlocks(url)) tab.held = null;
       set({ url });
-      wc.setZoomFactor(this.browser.sites.get(url).zoom ?? 1);
-      if (!this.isPrivate && this.browser.settings.get('privacy.history')) this.browser.history.visit(url, wc.getTitle());
+      wc.setZoomFactor(tab.win.browser.sites.get(url).zoom ?? 1);
+      if (!tab.win.isPrivate && tab.win.browser.settings.get('privacy.history')) tab.win.browser.history.visit(url, wc.getTitle());
     };
     wc.on('did-navigate', (_e, url) => {
       if (tab.stale) return; // Started before a focus session held this tab, and landed too late.
-      tab.icon = this.browser.icon(url); if (url.startsWith('https:')) tab.upgradedFrom = null;
-      this.browser.translate.left(tab);
+      tab.icon = tab.win.browser.icon(url); if (url.startsWith('https:')) tab.upgradedFrom = null;
+      tab.win.browser.translate.left(tab);
       arrived(url);
     });
     wc.on('did-navigate-in-page', (_e, url, main) => { if (main) arrived(url); });
     wc.on('page-title-updated', (_e, title) => {
       if (tab.held) return;
       set({ title });
-      if (!this.isPrivate) this.browser.history.retitle(tab.url, title);
+      if (!tab.win.isPrivate) tab.win.browser.history.retitle(tab.url, title);
     });
-    wc.on('page-favicon-updated', (_e, icons) => this.browser.loadIcon(tab, icons, wc.session, this).then(() => this.changed()));
-    wc.on('dom-ready', () => { if (readerSource(wc.getURL())) this.browser.dressReader(wc); });
+    wc.on('page-favicon-updated', (_e, icons) => tab.win.browser.loadIcon(tab, icons, wc.session, this).then(() => tab.win.changed()));
+    wc.on('dom-ready', () => { if (readerSource(wc.getURL())) tab.win.browser.dressReader(wc); });
     wc.on('did-start-loading', () => set({ loading: true }));
     wc.on('did-stop-loading', () => {
       // Going back to a restored entry fires no title event, because the title was already known.
       const title = !tab.held && tab.url === wc.getURL() && wc.getTitle();
       set({ loading: false, ...(title && { title }) });
-      this.browser.passwords.settled(tab, this);
-      if (!tab.held && !tab.error) this.browser.translate.look(tab, this).catch(() => { /* The page has gone. */ });
+      tab.win.browser.passwords.settled(tab, this);
+      if (!tab.held && !tab.error) tab.win.browser.translate.look(tab, this).catch(() => { /* The page has gone. */ });
     });
     wc.on('did-fail-load', (_e, code, reason, url, main) => {
       if (!main || code === -3 || code === -20) return; // Cancelled by the user, a focus session or a warning.
       if (tab.upgradedFrom && url.startsWith('https:')) set({ error: { kind: 'insecure', url: tab.upgradedFrom, host: hostOf(url) } });
-      else set({ error: { kind: code <= -200 && code > -300 ? 'certificate' : 'failed', url, host: hostOf(url), reason } });
+      else set({ error: { kind: code <= -200 && code > -300 ? 'certificate' : 'failed', url, host: hostOf(url), reason, local: isLocalHost(hostOf(url)) } });
     });
     wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') set({ loading: false, error: { kind: 'crashed', url: tab.url, host: hostOf(tab.url) } }); });
     wc.on('audio-state-changed', (e) => set({ audible: e.audible }));
-    wc.on('update-target-url', (_e, url) => { tab.hover = url; if (tab.id === this.active) this.send('hover', url); });
-    wc.on('found-in-page', (_e, r) => { if (r.finalUpdate) this.send('found', { index: r.activeMatchOrdinal, total: r.matches }); });
-    wc.on('focus', () => { if (this.visibleIds().includes(tab.id) && this.active !== tab.id) { this.active = tab.id; this.changed(); } });
-    wc.on('before-input-event', (e, input) => { tab.gestureAt = Date.now(); this.onKey(e, input, tab); });
+    wc.on('update-target-url', (_e, url) => { tab.hover = url; if (tab.id === tab.win.active) tab.win.send('hover', url); });
+    wc.on('found-in-page', (_e, r) => { if (r.finalUpdate) tab.win.send('found', { index: r.activeMatchOrdinal, total: r.matches }); });
+    wc.on('focus', () => { if (tab.win.visibleIds().includes(tab.id) && tab.win.active !== tab.id) { tab.win.active = tab.id; tab.win.changed(); } });
+    wc.on('unresponsive', () => tab.win.hung(tab));
+    wc.on('responsive', () => tab.win.unhung(tab));
+    wc.on('zoom-changed', (_e, way) => { if (tab.id === tab.win.active) tab.win.zoom(way === 'in' ? 0.1 : -0.1); }); // Control and the wheel.
+    wc.on('before-input-event', (e, input) => { tab.gestureAt = Date.now(); tab.win.onKey(e, input, tab); });
     wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' || m.type === 'mouseUp') tab.gestureAt = Date.now(); });
-    wc.on('context-menu', (_e, p) => this.pageMenu(tab, p));
-    wc.on('enter-html-full-screen', () => { this.fullscreenTab = tab; this.wasFullscreen = this.win.isFullScreen(); this.win.setFullScreen(true); this.fit(); });
-    wc.on('leave-html-full-screen', () => { this.fullscreenTab = null; if (!this.wasFullscreen) this.win.setFullScreen(false); this.fit(); });
+    wc.on('context-menu', (_e, p) => tab.win.pageMenu(tab, p));
+    wc.on('enter-html-full-screen', () => { tab.win.fullscreenTab = tab; tab.win.wasFullscreen = tab.win.win.isFullScreen(); tab.win.win.setFullScreen(true); tab.win.fit(); });
+    wc.on('leave-html-full-screen', () => { tab.win.fullscreenTab = null; if (!tab.win.wasFullscreen) tab.win.win.setFullScreen(false); tab.win.fit(); });
     wc.on('did-redirect-navigation', (d) => { if (d.isMainFrame) tab.going = d.url; });
-    wc.on('will-prevent-unload', (e) => { if (this.leave([tab])) e.preventDefault(); else set({ url: wc.getURL(), loading: false }); });
+    wc.on('will-prevent-unload', (e) => { if (tab.win.leave([tab])) e.preventDefault(); else set({ url: wc.getURL(), loading: false }); });
     wc.on('will-navigate', (d) => {
-      if (Suite.owns(tab.url)) { if (!Suite.owns(d.url)) { d.preventDefault(); if (/^https?:/.test(d.url)) this.open({ url: d.url, spaceId: tab.spaceId, after: tab.id }); } } // The suite's session is for the suite only.
+      if (Suite.owns(tab.url)) { if (!Suite.owns(d.url)) { d.preventDefault(); if (/^https?:/.test(d.url)) tab.win.open({ url: d.url, spaceId: tab.spaceId, after: tab.id }); } } // The suite's session is for the suite only.
       else if (INTERNAL.test(d.url)) d.preventDefault();
     });
-    wc.on('destroyed', () => { if (tab.view === view) { tab.view = null; if (this.get(tab.id) && !this.closing) this.close(tab.id); } });
+    wc.on('destroyed', () => { if (tab.view === view) { tab.view = null; if (tab.win.get(tab.id) && !tab.win.closing) tab.win.close(tab.id); } });
     wc.setWindowOpenHandler(({ url, disposition }) => {
-      if (Suite.owns(tab.url)) { if (Suite.owns(url) || /^https?:/.test(url)) this.open({ url, spaceId: tab.spaceId, after: tab.id }); return { action: 'deny' }; }
+      if (Suite.owns(tab.url)) { if (Suite.owns(url) || /^https?:/.test(url)) tab.win.open({ url, spaceId: tab.spaceId, after: tab.id }); return { action: 'deny' }; }
       if (INTERNAL.test(url) || url.startsWith('javascript:')) return { action: 'deny' };
       const clicked = Date.now() - (tab.gestureAt ?? 0) < 1500;
-      if (!clicked && this.browser.settings.get('shields.popups') && this.browser.shields.activeFor(tab.url)) {
-        this.send('notice', { text: `Blocked a pop-up from ${hostOf(tab.url)}`, action: { label: 'Open it', url } });
+      if (!clicked && tab.win.browser.settings.get('shields.popups') && tab.win.browser.shields.activeFor(tab.url)) {
+        tab.win.send('notice', { text: `Blocked a pop-up from ${hostOf(tab.url)}`, action: { label: 'Open it', url } });
         return { action: 'deny' };
       }
       return {
@@ -214,7 +223,7 @@ export class Window {
         // Adopting the real child contents keeps window.opener intact, which sign-in pop-ups rely on.
         createWindow: (options) => {
           // Without `options.webContents` (noopener, middle-click) there is no opener to keep: open normally.
-          const child = this.open({ url, spaceId: tab.spaceId, after: tab.id, background: disposition === 'background-tab', webContents: options.webContents });
+          const child = tab.win.open({ url, spaceId: tab.spaceId, after: tab.id, background: disposition === 'background-tab', webContents: options.webContents });
           return child.view.webContents;
         },
       };
@@ -385,7 +394,7 @@ export class Window {
     }
     this.browser.share.drop(tab); this.browser.devices.drop(tab);
     if (!tab.page && tab.url) {
-      this.closed.push({ url: tab.url, title: tab.title, nav: this.snapshot(tab), spaceId: tab.spaceId, group: tab.group });
+      this.closed.push({ at: Date.now(), url: tab.url, title: tab.title, nav: this.snapshot(tab), spaceId: tab.spaceId, group: tab.group });
       this.closed.splice(0, this.closed.length - 25);
     }
     this.asks = this.asks.filter((a) => (a.tab === tab ? (a.reply(false), false) : true));
@@ -405,11 +414,49 @@ export class Window {
     this.changed();
   }
 
-  reopen(i = this.closed.length - 1) {
+  reopen(i) {
+    // Whichever closed last comes back: a tab of this window, or a whole window.
+    if (i === undefined) {
+      const w = !this.isPrivate && this.browser.closedWindows.at(-1);
+      if (w && w.at > (this.closed.at(-1)?.at ?? 0)) { this.browser.closedWindows.pop(); this.browser.newWindow({ saved: w.saved }); return; }
+      i = this.closed.length - 1;
+    }
     const [t] = this.closed.splice(i, 1);
     if (!t) return;
     const known = this.isPrivate || this.browser.spaces.some((s) => s.id === t.spaceId);
     this.open({ ...t, page: null, spaceId: known ? t.spaceId : this.spaceId });
+  }
+
+  /** Lets go of a tab without closing it, page and all, so another window can take it. */
+  letGo(tab) {
+    const siblings = this.inSpace(tab.spaceId);
+    const at = siblings.indexOf(tab);
+    if (this.split && [this.split.left, this.split.right].includes(tab.id)) this.split = null;
+    if (this.fullscreenTab === tab) this.fullscreenTab = null;
+    this.asks = this.asks.filter((a) => (a.tab === tab ? (a.reply(false), false) : true));
+    this.tabs.splice(this.tabs.indexOf(tab), 1);
+    for (const t of this.tabs) if (t.openedBy === tab.id) t.openedBy = tab.openedBy;
+    if (tab.view) this.win.contentView.removeChildView(tab.view);
+    Object.assign(tab, { openedBy: null, group: null });
+    if (this.active !== tab.id) { this.changed(); return; }
+    this.active = null;
+    const next = siblings[at + 1] ?? siblings[at - 1] ?? this.tabs[0];
+    if (next) this.activate(next.id); else this.win.close();
+  }
+
+  /** Takes a tab another window let go of, before one of its own or at the end. */
+  takeIn(tab, before = null) {
+    const i = before ? this.tabs.findIndex((t) => t.id === before) : -1;
+    this.tabs.splice(i < 0 ? this.tabs.length : i, 0, tab);
+    tab.group = this.get(before)?.group ?? null;
+    if (tab.view) {
+      tab.win = this;
+      tab.view.setVisible(false);
+      this.win.contentView.addChildView(tab.view, 0);
+      this.browser.tabsByContents.set(tab.view.webContents.id, { tab, win: this });
+      this.browser.extensions.moveTab(tab, this);
+    }
+    this.activate(tab.id);
   }
 
   /** The tab beside this one in its own row: pinned, in the same group, or loose. */
@@ -566,6 +613,15 @@ export class Window {
     this.changed();
   }
 
+  /** Floats the video that's playing over everything else, or puts it back. */
+  async floatVideo() {
+    const wc = !this.current?.page && this.current?.view?.webContents;
+    const code = "(async () => { if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return true; } const v = [...document.querySelectorAll('video')].filter((x) => x.readyState > 0).sort((a, b) => (a.paused - b.paused) || (b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight))[0]; if (!v) return false; v.disablePictureInPicture = false; await v.requestPictureInPicture(); return true; })()";
+    let done = false;
+    for (const f of wc ? wc.mainFrame.framesInSubtree : []) { done = await f.executeJavaScript(code, true).catch(() => false); if (done) break; }
+    if (!done) this.send('notice', { text: 'There’s no video here to float.' });
+  }
+
   toggleSplit(id) {
     if (this.split && !this.splitHidden && !id) { this.split = null; return this.activate(this.active); }
     const left = this.active;
@@ -696,7 +752,7 @@ export class Window {
       visible: this.visibleIds(),
       maximized: !this.win.isDestroyed() && this.win.isMaximized(),
       fullscreen: !this.win.isDestroyed() && this.win.isFullScreen(),
-      canReopen: this.closed.length > 0,
+      canReopen: this.closed.length > 0 || (!this.isPrivate && browser.closedWindows.length > 0),
       closed: this.closed.map(({ url, title }, i) => ({ url, title, i })).reverse().slice(0, 6),
       focus: browser.focus,
       asks: this.asks.map(({ id, tab, host, text, target, once, yes, no, form }) => ({ id, tabId: tab.id, host, text, target, once, yes, no, form })),
@@ -753,6 +809,18 @@ export class Window {
     this.changed();
   }
 
+  /** A page that has stopped answering. Waiting is fine: it may come back. */
+  hung(tab) {
+    const wc = tab.view?.webContents;
+    if (!wc || tab.error) return;
+    this.ask({ tab, what: 'hung', host: hostOf(tab.url), text: 'isn’t responding.', once: true, yes: 'Stop the page', no: 'Wait', reply: (stop) => { if (stop && !wc.isDestroyed()) wc.forcefullyCrashRenderer(); } });
+  }
+  unhung(tab) {
+    if (!this.asks.some((a) => a.tab === tab && a.what === 'hung')) return;
+    this.asks = this.asks.filter((a) => a.tab !== tab || a.what !== 'hung');
+    this.changed();
+  }
+
   // ── Input ───────────────────────────────────────────────────────────────
 
   onKey(event, input, tab) {
@@ -775,26 +843,43 @@ export class Window {
       items.push(
         { label: 'Open link in new tab', click: () => this.open({ url: p.linkURL, background: true, after: tab.id, spaceId: tab.spaceId }) },
         { label: 'Open link in split view', click: () => this.toggleSplit(this.open({ url: p.linkURL, background: true, after: tab.id, spaceId: tab.spaceId }).id) },
+        { label: 'Open link in new window', visible: !this.isPrivate, click: () => this.browser.newWindow({ url: p.linkURL }) },
         { label: 'Open link in private window', click: () => this.browser.newWindow({ isPrivate: true, url: p.linkURL }) },
         { label: 'Save link for later', visible: !this.isPrivate, click: () => this.browser.saveLater(p.linkURL, p.linkText) },
+        { label: 'Save link as', visible: /^(https?|blob|data):/.test(p.linkURL), click: () => { this.browser.downloads.askNext = true; wc.downloadURL(p.linkURL); } },
         { label: 'Copy link', click: () => clipboard.writeText(this.browser.clean(p.linkURL)) }, sep);
     }
     if (p.mediaType === 'image') {
       items.push(
         { label: 'Open image in new tab', click: () => this.open({ url: p.srcURL, background: true, after: tab.id }), visible: /^https?:/.test(p.srcURL) },
         { label: 'Save image', click: () => wc.downloadURL(p.srcURL) },
-        { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) }, ...this.browser.suite.linkMenu(this, tab, p), sep);
+        { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
+        { label: 'Copy image address', visible: /^https?:/.test(p.srcURL), click: () => clipboard.writeText(p.srcURL) },
+        { label: 'Search Google for this image', visible: /^https?:/.test(p.srcURL), click: () => this.open({ url: `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(p.srcURL)}`, after: tab.id }) }, ...this.browser.suite.linkMenu(this, tab, p), sep);
+    }
+    if (p.mediaType === 'video' || p.mediaType === 'audio') {
+      const { isLooping, isControlsVisible, canLoop } = p.mediaFlags;
+      const media = (code) => p.frame?.executeJavaScript(mediaCode(p.srcURL, code), true).catch(() => {});
+      items.push(
+        ...(p.mediaType === 'video' ? [{ label: 'Picture in picture', click: () => media('document.pictureInPictureElement === m ? document.exitPictureInPicture() : (m.disablePictureInPicture = false, m.requestPictureInPicture())') }] : []),
+        { label: 'Loop', type: 'checkbox', checked: isLooping, enabled: canLoop, click: () => media('m.loop = !m.loop') },
+        { label: 'Show controls', type: 'checkbox', checked: isControlsVisible, click: () => media('m.controls = !m.controls') },
+        ...(/^https?:/.test(p.srcURL) ? [
+          { label: 'Open in new tab', click: () => this.open({ url: p.srcURL, background: true, after: tab.id }) },
+          { label: 'Save as', click: () => { this.browser.downloads.askNext = true; wc.downloadURL(p.srcURL); } },
+          { label: 'Copy address', click: () => clipboard.writeText(p.srcURL) }] : []), sep);
     }
     if (p.misspelledWord) items.push(...(p.dictionarySuggestions.length ? p.dictionarySuggestions.slice(0, 5).map((word) => ({ label: word, click: () => wc.replaceMisspelling(word) })) : [{ label: 'No suggestions', enabled: false }]), { label: 'Add to dictionary', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, sep);
     if (p.isEditable && (tab.key || tab.fields)) items.push(...(tab.key ? [cmd('page.login')] : []), ...(tab.fields ? [cmd('page.form')] : []), sep);
     if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, sep, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle', label: 'Paste as plain text' }, { role: 'selectAll' }, sep);
-    else if (quote) items.push({ role: 'copy' });
+    else if (quote) items.push({ role: 'copy' }, ...(mac ? [{ label: `Look up “${quote}”`, click: () => wc.showDefinitionForSelection() }] : []));
     if (quote) items.push({ label: `Search ${engine.name} for “${quote}${p.selectionText.trim().length > 32 ? '…' : ''}”`, click: () => this.open({ url: this.browser.searchFor(p.selectionText.trim()), after: tab.id }) }, sep);
     if (quote && !p.isEditable) items.push({ label: 'Save selection to Notes', visible: !this.isPrivate, click: () => this.browser.notes.clip(this, { text: p.selectionText.trim(), title: tab.title ?? '', url: tab.url }) }, ...this.browser.suite.pageMenu(this, tab, p));
     if (!items.length) items.push({ label: 'Back', enabled: wc.navigationHistory.canGoBack() || !!tab.fromHome, click: () => this.back() }, cmd('page.reload'), sep, cmd('page.reader'), cmd('page.speak'), cmd('page.bookmark'), cmd('page.later'), sep, cmd('page.watch'),
       { label: 'Watch only this part', visible: !this.isPrivate && /^https?:/.test(tab.url), click: () => this.watchPart(tab, p) }, sep, cmd('page.save'), cmd('page.shot'), cmd('page.print'), cmd('page.source'), sep);
     const extra = this.browser.extensions.menu(tab, this, p);
     if (extra.length) items.push(...extra, sep);
+    if (mac && /^https?:/.test(p.linkURL || tab.url)) items.push({ role: 'shareMenu', label: say('Share'), sharingItem: { urls: [this.browser.clean(p.linkURL || tab.url)] } }, sep);
     items.push({ label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) });
     Menu.buildFromTemplate(sayMenu(items)).popup({ window: this.win });
   }
@@ -838,11 +923,61 @@ export class Window {
     ])).popup({ window: this.win });
   }
 
+  /** Where this tab has been, from its Back or Forward button. */
+  trailMenu(way, at) {
+    const h = !this.current?.page && this.current?.view?.webContents.navigationHistory;
+    if (!h) return;
+    const here = h.getActiveIndex();
+    const all = h.getAllEntries().map((e, i) => ({ ...e, i })).filter((e) => (way === 'back' ? e.i < here : e.i > here));
+    const items = (way === 'back' ? all.reverse() : all).slice(0, 15).map((e) => ({ label: (e.title || e.url).slice(0, 80).replaceAll('&', '&&'), click: () => { this.current.error = null; h.goToIndex(e.i); } }));
+    if (!items.length) return;
+    Menu.buildFromTemplate([...items, { type: 'separator' }, { label: say('Show all history'), click: () => this.browser.commands.run('open.history', this) }]).popup({ window: this.win, ...this.spot(at) });
+  }
+  /** A place in the interface, in the window's own pixels. */
+  spot(at) { const k = this.browser.scale(); return Number.isFinite(at?.x) && Number.isFinite(at?.y) ? { x: Math.round(at.x * k), y: Math.round(at.y * k) } : {}; }
+
+  /** Bookmarks under one folder of the bar, or those that didn't fit on it. */
+  marksMenu({ path = null, from = 0, at } = {}) {
+    const go = (b) => ({ label: b.title.slice(0, 80).replaceAll('&', '&&'), toolTip: b.url, click: (_i, _w, e) => (e.ctrlKey || e.metaKey ? this.open({ url: b.url, background: true }) : this.load(this.current, b.url)) });
+    const list = (node) => [
+      ...node.folders.map((f) => ({ label: f.name.replaceAll('&', '&&'), submenu: list(f) })), ...node.items.map(go),
+      ...(node.items.length > 1 ? [{ type: 'separator' }, { label: say('Open all'), click: () => node.items.slice(0, 30).forEach((b) => this.open({ url: b.url, background: true })) }] : []),
+    ];
+    const root = marksTree(this.browser.bookmarks);
+    const node = path === null ? null : root.folders.find((f) => f.name === path);
+    const items = node ? list(node) : [...root.items.map((b) => go(b)), ...root.folders.map((f) => ({ label: f.name.replaceAll('&', '&&'), submenu: list(f) }))].slice(from);
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: this.win, ...this.spot(at) });
+  }
+  markMenu(id) {
+    const b = this.browser.bookmarks.find((x) => x.id === id);
+    const hide = { label: 'Hide the bookmarks bar', click: () => this.browser.setSetting('tabs.marks', false) };
+    Menu.buildFromTemplate(sayMenu([...(b ? [
+      { label: 'Open in new tab', click: () => this.open({ url: b.url, background: true }) },
+      { label: 'Open in new window', visible: !this.isPrivate, click: () => this.browser.newWindow({ url: b.url }) },
+      { label: 'Open in private window', click: () => this.browser.newWindow({ isPrivate: true, url: b.url }) }, { type: 'separator' },
+      { label: 'Edit', click: () => this.sendFocused('editMark', b.id) },
+      { label: 'Delete', click: () => { this.browser.saved.data.bookmarks = this.browser.bookmarks.filter((x) => x.id !== id); this.browser.savedChanged(); this.browser.refreshAll(); } }, { type: 'separator' }] : []),
+    { label: 'All bookmarks', click: () => this.browser.commands.run('open.bookmarks', this) }, hide])).popup({ window: this.win });
+  }
+
+  /** Cut, copy and paste for the browser's own fields. */
+  async fieldMenu(p) {
+    const wc = this.ui.webContents;
+    if (!p.isEditable && !p.selectionText.trim()) return;
+    const typed = p.isEditable && clipboard.readText().trim();
+    const bar = typed && await wc.executeJavaScript("!!document.activeElement?.closest('.command')").catch(() => false);
+    Menu.buildFromTemplate(sayMenu(p.isEditable ? [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+      ...(bar ? [{ label: 'Paste and go', click: () => this.send('pasteGo', typed.slice(0, 5000)) }] : []), { type: 'separator' }, { role: 'selectAll' }] : [{ role: 'copy' }])).popup({ window: this.win });
+  }
+
   tabMenu(id) {
     const tab = this.get(id);
     if (!tab) return;
     const others = this.browser.spaces.filter((s) => s.id !== tab.spaceId);
     const visible = this.visibleIds().includes(id);
+    const rest = [...this.browser.windows].filter((w) => w !== this && w.plain);
+    const row = this.inSpace(tab.spaceId).toSorted((a, b) => b.pinned - a.pinned);
+    const after = row.slice(row.indexOf(tab) + 1).filter((t) => !t.pinned);
     Menu.buildFromTemplate(sayMenu([
       { label: tab.pinned ? 'Unpin' : 'Pin', click: () => { tab.pinned = !tab.pinned; this.changed(); } },
       { label: 'Duplicate', enabled: !!tab.url, click: () => this.open({ url: tab.url, spaceId: tab.spaceId, after: id }) },
@@ -857,11 +992,14 @@ export class Window {
       { label: 'Put to sleep', enabled: !!tab.view && !tab.page && !visible, click: () => this.sleep(id) },
       { type: 'separator' },
       { label: 'Move to world', visible: !this.isPrivate && others.length > 0, submenu: others.map((s) => ({ label: s.name, click: () => this.move(id, null, s.id) })) },
+      { label: 'Move to new window', visible: this.plain, enabled: this.tabs.length > 1, click: () => this.browser.handOver(tab, this) },
+      { label: 'Move to window', visible: this.plain && rest.length > 0, submenu: rest.map((w) => ({ label: w.name || w.current?.title || 'Yggdrasil', click: () => this.browser.handOver(tab, this, { to: w }) })) },
       { label: 'Move earlier', enabled: !!this.beside(id, -1), click: () => this.nudge(id, -1) },
       { label: 'Move later', enabled: !!this.beside(id, 1), click: () => this.nudge(id, 1) },
       { label: 'Copy address', enabled: !!tab.url, click: () => clipboard.writeText(this.browser.clean(tab.url)) },
       { type: 'separator' },
       { label: 'Close other tabs', click: () => this.inSpace(tab.spaceId).filter((t) => t.id !== id && !t.pinned).forEach((t) => this.close(t.id)) },
+      { label: 'Close tabs after this one', enabled: after.length > 0, click: () => after.forEach((t) => this.close(t.id)) },
       { label: 'Close', click: () => this.close(id) },
     ])).popup({ window: this.win });
   }

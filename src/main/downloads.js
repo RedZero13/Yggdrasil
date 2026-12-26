@@ -14,7 +14,8 @@ export class Downloads {
   list() { return [...[...this.live.values()].filter((l) => l.isPrivate).map((l) => l.entry), ...this.store.data]; }
 
   track(item, isPrivate, win) {
-    if (!this.settings.get('downloads.ask')) item.setSavePath(this.newPath(item.getFilename()));
+    if (!this.settings.get('downloads.ask') && !this.askNext) item.setSavePath(this.newPath(item.getFilename()));
+    this.askNext = false; // “Save link as” asks once.
     const entry = { id: randomUUID(), name: item.getFilename(), url: item.getURL(), path: '', state: 'progressing', got: 0, size: item.getTotalBytes(), at: Date.now() };
     this.live.set(entry.id, { item, entry, isPrivate });
     if (!isPrivate) { this.store.data.unshift(entry); this.store.data.splice(500); }
@@ -28,11 +29,21 @@ export class Downloads {
     item.once('done', (_e, state) => {
       update(state);
       this.live.delete(entry.id);
+      this.onChange();
+      if (state === 'completed' && process.platform === 'darwin') app.dock?.downloadFinished(entry.path);
       if (state === 'completed') win?.send('notice', { text: `Downloaded ${entry.name}`, action: { label: 'Show', download: entry.id } });
       else if (state === 'interrupted') win?.send('notice', { text: `${entry.name} didn’t finish downloading.` });
     });
     win?.send('notice', { text: `Downloading ${entry.name}` });
     update('progressing');
+  }
+
+  /** How far all of them are, for the Dock or taskbar: 0 to 1, more than 1 when a size isn't known, or -1 for nothing. */
+  progress() {
+    const all = [...this.live.values()].map((l) => l.entry);
+    if (!all.length) return -1;
+    if (all.some((e) => !e.size)) return 2;
+    return all.reduce((n, e) => n + e.got, 0) / all.reduce((n, e) => n + e.size, 0);
   }
 
   /** A new file in the downloads folder, which never replaces an old one. */

@@ -180,6 +180,16 @@ export class Extensions {
     try { api.addTab(tab.view.webContents, win.win); } finally { this.adding = false; }
     if (win.active !== tab.id) this.selectTab(win.current, win);
   }
+  /** The tab went to another window. Extensions are told which. */
+  moveTab(tab, win) {
+    const store = this.hostOf(tab, win)?.ctx.store;
+    if (!store) return;
+    const wc = tab.view.webContents;
+    const from = store.tabToWindow.get(wc);
+    if (from && store.windowToActiveTab.get(from) === wc) store.windowToActiveTab.delete(from);
+    store.addWindow(win.win);
+    store.tabToWindow.set(wc, win.win);
+  }
   selectTab(tab, win) { if (tab?.view) this.hostOf(tab, win)?.selectTab(tab.view.webContents); if (win.panel) this.panelChanged(win.panel.id); }
   menu(tab, win, params) { return this.hostOf(tab, win)?.getContextMenuItems(tab.view.webContents, params) ?? []; }
 

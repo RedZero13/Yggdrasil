@@ -6,6 +6,7 @@ export function accelerator({ key, code, ctrl, meta, alt, shift }, mac) {
   let k = key.length === 1 ? key.toUpperCase() : key;
   // Shift and Option change `key` ("!" for 1, "†" for T), so read the physical key instead.
   if ((shift || alt) && /^(Key[A-Z]|Digit\d)$/.test(code ?? '')) k = code.slice(-1);
+  if (shift && /^Bracket/.test(code ?? '')) k = code === 'BracketLeft' ? '[' : ']';
   if (k === 'Dead') return null; // An accent on its way, unless it was a shortcut's letter.
   if (k === ' ') k = 'Space';
   if (k === '=' || (k === '+' && mod)) k = 'Plus';

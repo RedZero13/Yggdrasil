@@ -19,7 +19,8 @@ test('every language says everything the others do, and leaves nothing out', () 
 });
 
 test('what goes in is put in its place, and what isn’t known is left alone', () => {
-  const say = translator({ Settings: 'Ajustes', 'Close {0}': 'Cerrar {0}', '{0} tabs': '{0} pestañas', '{0} of {1}': '{1}: {0}' });
+  const say = translator({ Settings: 'Ajustes', 'Close {0}': 'Cerrar {0}', '{0} tabs': '{0} pestañas', '{0} of {1}': '{1}: {0}', 'Add {0}': 'Añadir {0}' });
+  assert.equal(say('Add Chess'), 'Añadir Chess');
   assert.deepEqual([say('Settings'), say(' Settings '), say('Close Settings'), say('3 tabs'), say('1 of 5'), say('My page'), say('42'), say('Close $& (x)')], ['Ajustes', ' Ajustes ', 'Cerrar Ajustes', '3 pestañas', '5: 1', 'My page', '42', 'Cerrar $& (x)']);
   assert.equal(pickLanguage('system', ['fr-FR', 'es-MX', 'en']), 'es');
   assert.equal(pickLanguage('system', ['de']), 'en');

@@ -17,6 +17,8 @@ const LIST = [
   ['tab.new', 'New tab', 'Mod+T', (w) => { if (w.current?.page === 'home' && !w.current.view) w.focusContent(); else w.open(); }],
   ['tab.close', 'Close tab', 'Mod+W', (w) => w.close(w.active)],
   ['tab.reopen', 'Reopen closed tab', 'Mod+Shift+T', (w) => w.reopen()],
+  ['tab.detach', 'Move tab to a new window', '', (w, b) => b.handOver(w.current, w)],
+  ['tab.duplicate', 'Duplicate tab', '', (w) => { const t = w.current; if (t.url) w.open({ url: t.url, after: t.id, spaceId: t.spaceId }); }],
   ['tab.search', 'Search open tabs', 'Mod+Shift+A', tell('bar', '@')],
   ['tab.next', 'Next tab', on('Mod+Tab', 'Ctrl+Tab'), (w) => w.step(1)],
   ['tab.previous', 'Previous tab', on('Mod+Shift+Tab', 'Ctrl+Shift+Tab'), (w) => w.step(-1)],
@@ -25,7 +27,7 @@ const LIST = [
   ['tab.pin', 'Pin or unpin tab', on('Alt+P', 'Mod+Alt+P'), (w) => { w.current.pinned = !w.current.pinned; w.current.group = null; w.changed(); }],
   ['tab.mute', 'Mute or unmute tab', on('Alt+M', 'Mod+Alt+M'), (w) => { const t = w.current; t.muted = !t.muted; t.view?.webContents.setAudioMuted(t.muted); w.changed(); }],
   ['tab.split', 'Split view', 'Mod+Alt+S', (w) => w.toggleSplit()],
-  ['tab.group', 'Group this tab', 'Mod+Shift+G', (w) => { const id = w.group(w.family(w.active)); if (id) w.sendFocused('editGroup', id); }],
+  ['tab.group', 'Group this tab', 'Mod+Alt+G', (w) => { const id = w.group(w.family(w.active)); if (id) w.sendFocused('editGroup', id); }],
   ['tab.groupSites', 'Group tabs by site', '', (w) => { const n = w.groupSites(); w.send('notice', { text: n ? `${n} ${n === 1 ? 'group' : 'groups'} made.` : 'No two loose tabs share a site.' }); }],
   ['tab.snooze', 'Snooze tab', 'Mod+Shift+Z', tell('snooze')],
   ['tab.sleep', 'Free up memory now', '', (w, b) => { const n = b.sleepOthers(); w.send('notice', { text: n ? `${n} ${n === 1 ? 'tab' : 'tabs'} asleep.` : 'No other tabs were awake.' }); }],
@@ -35,11 +37,16 @@ const LIST = [
   ['page.reload', 'Reload', 'Mod+R', (w) => w.reload()],
   ['page.hardReload', 'Reload without cache', 'Mod+Shift+R', (w) => w.reload(true)],
   ['page.find', 'Find in page', 'Mod+F', tell('find')],
+  ['page.findNext', 'Find next', 'Mod+G', tell('findStep', 1)],
+  ['page.findPrevious', 'Find previous', 'Mod+Shift+G', tell('findStep', -1)],
+  ['page.open', 'Open a file', 'Mod+O', (w, b) => b.openFile(w)],
+  ['page.pip', 'Picture in picture', '', (w) => w.floatVideo()],
   ['page.reader', 'Reading mode', on('Alt+R', 'Mod+Alt+R'), (w) => w.reader()],
   ['page.speak', 'Read page aloud', on('Alt+A', 'Mod+Alt+A'), (w, b) => b.pages.speak(w)],
   ['page.watch', 'Watch this page for changes', 'Mod+Shift+U', (w) => w.sendFocused('watchPage')],
   ['page.follow', 'Follow this site’s posts', '', (w, b) => b.pages.follow(w)],
   ['page.bookmark', 'Bookmark this page', 'Mod+D', (w, b) => b.toggleBookmark(w)],
+  ['page.bookmarkAll', 'Bookmark all tabs', '', (w, b) => b.bookmarkAll(w)],
   ['page.later', 'Save page for later', 'Mod+Shift+S', (w, b) => b.saveCurrentLater(w)],
   ['page.save', 'Save page as', 'Mod+S', (w, b) => b.pages.save(w)],
   ['page.pdf', 'Save page as PDF', '', (w, b) => b.pages.pdf(w)],
@@ -62,14 +69,16 @@ const LIST = [
   ['page.print', 'Print', 'Mod+P', (w) => w.current.view?.webContents.print()],
   ['page.source', 'View page source', on('Mod+U', 'Mod+Alt+U'), (w) => w.viewSource()],
   ['page.devtools', 'Developer tools', on('F12', 'Mod+Alt+I'), (w) => w.devtools()],
-  ['space.next', 'Next world', 'Mod+Alt+Right', (w, b) => { const i = b.spaces.findIndex((s) => s.id === w.spaceId); w.setSpace(b.spaces[(i + 1) % b.spaces.length].id); }],
+  ['space.next', 'Next world', on('Mod+Alt+Right', 'Mod+Ctrl+Right'), (w, b) => { const i = b.spaces.findIndex((s) => s.id === w.spaceId); w.setSpace(b.spaces[(i + 1) % b.spaces.length].id); }],
   ['space.new', 'New world', '', tell('newSpace')],
   ['window.new', 'New window', 'Mod+N', (_w, b) => b.newWindow()],
   ['window.private', 'New private window', 'Mod+Shift+N', (_w, b) => b.newWindow({ isPrivate: true })],
+  ['window.close', 'Close window', 'Mod+Shift+W', (w) => w.win.close()],
   ['window.name', 'Name this window', '', tell('nameWindow')],
   ['window.fullscreen', 'Full screen', on('F11', 'Mod+Ctrl+F'), (w) => w.win.setFullScreen(!w.win.isFullScreen())],
   ['window.sidebar', 'Collapse or expand the sidebar', 'Mod+B', (_w, b) => b.setSetting('tabs.rail', !b.settings.get('tabs.rail'))],
   ['window.vertical', 'Move tabs to the side or the top', '', (_w, b) => b.setSetting('tabs.position', b.settings.get('tabs.position') === 'top' ? 'left' : 'top')],
+  ['window.marks', 'Show or hide the bookmarks bar', 'Mod+Shift+B', (_w, b) => b.setSetting('tabs.marks', !b.settings.get('tabs.marks'))],
   ['window.pane', 'Move to the next part of the window', 'F6', (w) => w.nextPane()],
   ['window.paneBack', 'Move to the previous part of the window', 'Shift+F6', (w) => w.nextPane(true)],
   ['focus.toggle', 'Start or end a focus session', on('Alt+F', 'Mod+Alt+F'), (_w, b) => b.toggleFocus()],
@@ -82,7 +91,7 @@ const LIST = [
   ...Suite.commands,
   ['open.manager', 'Task manager', on('Shift+Esc', ''), (w) => w.show('manager')],
   ['open.history', 'History', on('Mod+H', 'Mod+Y'), library('history')],
-  ['open.bookmarks', 'Bookmarks', on('Mod+Shift+B', 'Mod+Alt+B'), library('bookmarks')],
+  ['open.bookmarks', 'Bookmarks', on('Mod+Shift+O', 'Mod+Alt+B'), library('bookmarks')],
   ['open.later', 'Saved for later', '', library('later')],
   ['open.downloads', 'Downloads', on('Mod+J', 'Mod+Alt+L'), library('downloads')],
   ['open.passwords', 'Passwords', '', library('passwords')],
@@ -108,6 +117,14 @@ const LIST = [
   ['app.quit', 'Quit', 'Mod+Q', (_w, b) => b.quit()],
 ];
 
+/** Other keys people's fingers know from Chrome, Firefox and Safari. A command's own key, or a changed one, comes first. */
+const ALSO = mac ? {
+  'Mod+Alt+Right': 'tab.next', 'Mod+Alt+Left': 'tab.previous', 'Mod+Shift+]': 'tab.next', 'Mod+Shift+[': 'tab.previous', 'Mod+Alt+J': 'page.devtools',
+} : {
+  F5: 'page.reload', 'Shift+F5': 'page.hardReload', 'Mod+F5': 'page.hardReload', 'Mod+PageDown': 'tab.next', 'Mod+PageUp': 'tab.previous', 'Mod+F4': 'tab.close',
+  F3: 'page.findNext', 'Shift+F3': 'page.findPrevious', 'Alt+D': 'bar.address', 'Mod+Shift+I': 'page.devtools', 'Mod+Shift+J': 'page.devtools',
+};
+
 /** What makes sense in a web app's own window. Anything else happens in a browser window. */
 const IN_APPS = /^(page\.|tab\.(close|mute)$|window\.(fullscreen|new|private)|app\.)/;
 
@@ -128,7 +145,7 @@ export class Commands {
     const digit = acc.match(/^Mod\+([1-9])$/);
     if (digit) return `tab.at.${digit[1]}`;
     for (const id of this.byId.keys()) if (this.key(id) === acc) return id;
-    return this.browser.extensions.shortcuts().find((c) => c.key === acc)?.id ?? null;
+    return this.browser.extensions.shortcuts().find((c) => c.key === acc)?.id ?? ALSO[acc] ?? null;
   }
 
   run(id, win) {
@@ -151,12 +168,12 @@ export function menuBar(commands, run) {
   const menu = (label, ...ids) => ({ label, submenu: ids.map(item) });
   return [
     { label: 'Yggdrasil', submenu: [item('app.about'), item('app.update'), { type: 'separator' }, item('open.settings'), item('app.default'), { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, item('app.quit')] },
-    menu('File', 'tab.new', 'window.new', 'window.private', '-', 'bar.open', 'bar.address', '-', 'page.save', 'page.pdf', 'page.shot', 'page.print', 'app.install', '-', 'open.profiles', '-', 'tab.reopen', 'tab.close'),
-    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' }, { type: 'separator' }, item('page.find'), item('page.copy')] },
-    menu('View', 'page.reload', 'page.hardReload', '-', 'page.zoomIn', 'page.zoomOut', 'page.zoomReset', '-', 'page.reader', 'page.speak', 'page.translateHere', '-', 'window.sidebar', 'window.vertical', 'window.fullscreen', '-', 'page.source', 'page.devtools'),
+    menu('File', 'tab.new', 'window.new', 'window.private', 'page.open', '-', 'bar.open', 'bar.address', '-', 'page.save', 'page.pdf', 'page.shot', 'page.print', 'app.install', '-', 'open.profiles', '-', 'tab.reopen', 'tab.close', 'window.close'),
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' }, { type: 'separator' }, item('page.find'), item('page.findNext'), item('page.findPrevious'), item('page.copy')] },
+    menu('View', 'page.reload', 'page.hardReload', '-', 'page.zoomIn', 'page.zoomOut', 'page.zoomReset', '-', 'page.reader', 'page.speak', 'page.translateHere', '-', 'window.sidebar', 'window.vertical', 'window.marks', 'page.pip', 'window.fullscreen', '-', 'page.source', 'page.devtools'),
     menu('History', 'page.back', 'page.forward', '-', 'open.history', 'open.later', 'open.downloads', '-', 'data.clear'),
-    menu('Bookmarks', 'page.bookmark', 'page.later', 'open.bookmarks', '-', 'open.import'),
-    menu('Tabs', 'tab.next', 'tab.previous', 'tab.search', '-', 'tab.pin', 'tab.mute', 'tab.split', 'tab.group', 'tab.groupSites', 'tab.snooze', '-', 'space.next', 'space.new'),
+    menu('Bookmarks', 'page.bookmark', 'page.bookmarkAll', 'page.later', 'open.bookmarks', '-', 'open.import'),
+    menu('Tabs', 'tab.next', 'tab.previous', 'tab.search', '-', 'tab.pin', 'tab.mute', 'tab.duplicate', 'tab.detach', 'tab.split', 'tab.group', 'tab.groupSites', 'tab.snooze', '-', 'space.next', 'space.new'),
     menu('Tools', 'open.updates', 'page.watch', 'page.follow', 'open.notes', 'open.memos', 'open.journal', '-', ...Suite.menu, 'focus.toggle', '-', 'open.passwords', 'open.extensions', '-', 'open.manager', 'tab.clean', 'tab.sleep'),
     { role: 'windowMenu' },
     { label: 'Help', role: 'help', submenu: [item('open.keys'), item('app.about')] },

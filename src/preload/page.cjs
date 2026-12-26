@@ -123,6 +123,56 @@ function noticeDrm(tell) {
   } });
 }
 
+/**
+ * Two fingers sideways on a Mac's trackpad go back and forward, unless the page can scroll that way or handles it itself.
+ * What a finger starts begins slowly and grows. Momentum left over from the last page starts fast and only shrinks, and a mouse wheel moves in jumps.
+ */
+function swipes() {
+  let g = null;
+  let chip;
+  const scrolls = (el, dx) => {
+    for (let n = el; n instanceof Element; n = n.parentElement ?? n.getRootNode().host) {
+      const root = n === document.documentElement || n === document.body;
+      const room = dx < 0 ? n.scrollLeft : n.scrollWidth - n.clientWidth - n.scrollLeft;
+      const { overflowX, overscrollBehaviorX } = getComputedStyle(n);
+      if (n.scrollWidth > n.clientWidth && Math.abs(dx < 0 ? n.scrollLeft : room) > 1 && (root ? overflowX !== 'hidden' : /auto|scroll/.test(overflowX))) return true;
+      if (overscrollBehaviorX !== 'auto' && (root || /auto|scroll/.test(overflowX))) return true;
+    }
+    return false;
+  };
+  const show = (part) => {
+    if (!part) { chip?.remove(); chip = null; return; }
+    if (!chip) {
+      chip = document.createElement('div');
+      const inner = chip.attachShadow({ mode: 'closed' });
+      const dot = document.createElement('div');
+      dot.textContent = g.sum < 0 ? '←' : '→';
+      dot.style.cssText = `all: initial; position: fixed; top: 50%; ${g.sum < 0 ? 'left' : 'right'}: 14px; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%; background: #1d2a26; color: #fff; font: 22px/44px system-ui; text-align: center; box-shadow: 0 2px 10px #0006; z-index: 2147483647; pointer-events: none;`;
+      chip.setAttribute('aria-hidden', 'true');
+      inner.append(dot);
+      chip.dot = dot;
+      document.documentElement.append(chip);
+    }
+    chip.dot.style.opacity = String(Math.min(1, part));
+  };
+  addEventListener('wheel', (e) => {
+    if (!e.isTrusted) return;
+    if (!g || e.timeStamp - g.at > 120) { show(0); g = { first: Math.abs(e.deltaX), peak: 0, sum: 0, off: e.ctrlKey || e.metaKey || e.shiftKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY) || visualViewport.scale > 1.01 || scrolls(e.composedPath()[0], e.deltaX) }; }
+    g.at = e.timeStamp;
+    if (g.off || e.defaultPrevented) { g.off = true; show(0); return; }
+    g.sum += e.deltaX;
+    g.up = (g.up ?? 0) + Math.abs(e.deltaY);
+    g.peak = Math.max(g.peak, Math.abs(e.deltaX));
+    if (g.up > Math.abs(g.sum) + 30) { g.off = true; show(0); return; }
+    if (g.first > 12 || g.peak < Math.max(8, 4 * g.first)) return;
+    const part = Math.abs(g.sum) / 260;
+    show(part);
+    clearTimeout(g.end);
+    g.end = setTimeout(() => show(0), 160);
+    if (part >= 1) { g.off = true; clearTimeout(g.end); setTimeout(() => show(0), 200); ipcRenderer.send('page:swipe', g.sum < 0 ? 'back' : 'forward'); }
+  }, { passive: true });
+}
+
 const inject = (css) => css && webFrame.insertCSS(css, { cssOrigin: 'user' });
 
 if (boot) {
@@ -135,6 +185,7 @@ if (boot) {
   inject(boot.css);
   if (boot.procedural) webFrame.executeJavaScriptInIsolatedWorld(997, [{ code: boot.procedural }]).catch(() => {});
   if (boot.cosmetic) watch();
+  if (boot.swipe) swipes();
 }
 
 /**
@@ -192,6 +243,8 @@ function watch() {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();
 }
+
+if (boot && window === window.top) webFrame.setVisualZoomLevelLimits(1, 5); // Pinching a trackpad or touch screen looks closer.
 
 // Tabs with half-written text are never put to sleep.
 let typed = false;

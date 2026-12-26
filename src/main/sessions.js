@@ -40,6 +40,7 @@ export class Sessions {
     this.known = new Map();
     this.judged = new Map();
     this.shields.ready.then(() => { this.filtersReady = true; });
+    this.certificates = new Set(); // “host fingerprint” of local devices whose own certificate was accepted, until quit.
     this.insecure = new Set(); // Hosts the user agreed to visit without encryption, until quit.
   }
 

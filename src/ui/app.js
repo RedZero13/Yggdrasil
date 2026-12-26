@@ -19,6 +19,7 @@ import { speak } from './language.js';
 import { datesIn, pickLanguage } from '/shared/language.js';
 import { isHere } from '/shared/here.js';
 import { laterTimes, sayWhen } from '/shared/when.js';
+import { marksBar, editMark } from './marks.js';
 
 const { ygg } = window;
 const $ = (id) => document.getElementById(id);
@@ -84,6 +85,7 @@ function makeTab({ id }) {
     oncontextmenu: (e) => { e.preventDefault(); call('tabMenu', id); },
     onauxclick: (e) => { if (e.button === 1) call('close', id); },
     ondragstart: (e) => { e.dataTransfer.setData('text/ygg-tab', id); e.dataTransfer.effectAllowed = 'move'; },
+    ondragend: (e) => { if (e.dataTransfer.dropEffect === 'none') call('tearOff', id, e.screenX, e.screenY); },
     ondragover: (e) => { if (e.dataTransfer.types.includes('text/ygg-tab')) { e.preventDefault(); el.classList.add('over'); } },
     ondragleave: () => el.classList.remove('over'),
     ondrop: (e) => { e.preventDefault(); e.stopPropagation(); el.classList.remove('over'); call('move', e.dataTransfer.getData('text/ygg-tab'), id); },
@@ -191,6 +193,13 @@ const dotStyle = (s) => `--n:${s.hue ?? app.settings['look.hue']}`;
 
 const back = iconButton('arrow-left', 'Back', command('page.back'));
 const forward = iconButton('arrow-right', 'Forward', command('page.forward'));
+for (const [el, way] of [[back, 'back'], [forward, 'forward']]) { // Held down or right-clicked, they show where the tab has been.
+  const show = () => { const r = el.getBoundingClientRect(); call('trailMenu', way, { x: r.left, y: r.bottom + 4 }); };
+  let held;
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); clearTimeout(held); show(); });
+  el.addEventListener('pointerdown', (e) => { if (e.button === 0) held = setTimeout(() => { el.addEventListener('click', (c) => { c.stopImmediatePropagation(); }, { capture: true, once: true }); show(); }, 450); });
+  for (const end of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(end, () => clearTimeout(held));
+}
 const reload = iconButton('rotate-cw', 'Reload', command('page.reload'));
 const address = h('button.address', { onclick: () => editAddress() });
 const shield = h('button.shield', { onclick: () => openSite(), 'aria-haspopup': 'dialog' });
@@ -397,6 +406,7 @@ panel.style.width = '360px';
 const row = h('div.row-of-panes');
 panes.replaceWith(row);
 row.append(panes, panel);
+const marks = marksBar($('marks'), layout);
 function drawPanel() {
   const p = app.state.panel;
   if (panel.hidden !== !p) { panel.hidden = !p; layout(); }
@@ -422,7 +432,11 @@ function errorPage(t) {
         h('button', { onclick: () => call('proceedDanger') }, 'Open it anyway'));
       return Object.assign(message(`${host} is dangerous`, 'It has been reported for stealing passwords, scams or malware. Nothing from it was loaded.', h('button.primary', { onclick: command(t.back ? 'page.back' : 'tab.new') }, t.back ? 'Go back' : 'Go Home'), more), { role: 'alert' });
     },
-    certificate: () => message(`${host} couldn’t prove who it is`, 'Its security certificate isn’t valid, so someone may be impersonating it. Yggdrasil won’t open the page.', again),
+    certificate: () => {
+      const page = message(`${host} couldn’t prove who it is`, 'Its security certificate isn’t valid, so someone may be impersonating it. Yggdrasil won’t open the page.', again);
+      if (t.error.local) page.firstChild.append(h('details', h('summary', 'Is this your own router, printer or test server?'), h('p', 'Devices on your own network often sign for themselves. If you’re sure it’s yours, you can open it until you quit.'), h('button', { onclick: () => call('proceedCertificate') }, 'Open it anyway')));
+      return page;
+    },
     crashed: () => message('This page stopped working', 'Other tabs aren’t affected.', h('button.primary', { onclick: command('page.reload') }, 'Reload')),
     failed: () => message(`Can’t reach ${host || 'this page'}`, REASONS[reason] ?? 'The site may be down, or the address may be wrong.', again, h('span.code', reason)),
   }[kind]();
@@ -475,6 +489,13 @@ addEventListener('keydown', (e) => {
     const edge = e.shiftKey ? f[0] : f.at(-1);
     if (document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? f.at(-1) : f[0]).focus(); }
   }
+});
+
+// Tabbing into a large text box only brings its caret into view. Show the whole box.
+addEventListener('focusin', (e) => {
+  if (e.target.localName !== 'textarea' || !e.target.matches(':focus-visible')) return;
+  const show = () => e.target.scrollIntoView({ block: 'nearest' });
+  show(); requestAnimationFrame(show);
 });
 
 function openMenu() {
@@ -744,6 +765,7 @@ function draw() {
   if (last !== app.state.active) { last = app.state.active; hover = ''; if (finding) { finding = false; found.textContent = ''; } }
   drawSide();
   drawBar();
+  marks.draw();
   drawPanes();
   drawPanel();
   drawStrip();
@@ -762,7 +784,7 @@ on('settings', async (s) => {
   if (custom) app.engines = await call('engines');
   draw();
 });
-on('saved', (s) => { app.saved = s; for (const p of mounted.values()) p.update?.(); });
+on('saved', (s) => { app.saved = s; marks.draw(); for (const p of mounted.values()) p.update?.(); });
 on('downloads', (d) => { app.downloads = d; drawSide(); for (const [k, p] of mounted) if (k.endsWith(':library')) p.update(); });
 on('updates', (u) => { Object.assign(app.updates, u); for (const [k, p] of mounted) if (k.endsWith(':settings')) p.update(); });
 on('drm', (d) => { app.drm = d; for (const [k, p] of mounted) if (k.endsWith(':settings')) p.update(); });
@@ -789,6 +811,12 @@ on('speak', ({ text, lang }) => (speaker.on ? speaker.stop() : speaker.start(tex
 addEventListener('go-section', (e) => setTimeout(() => { for (const [k, p] of mounted) if (k.endsWith(':settings')) p.go(e.detail); }, 80));
 addEventListener('show-update', (e) => setTimeout(() => { for (const [k, p] of mounted) if (k.endsWith(':updates')) p.show(e.detail); }, 80));
 on('address', editAddress);
+on('pasteGo', (text) => { closeOverlay(false); call('input', text); });
+on('findStep', (by) => { if (!findInput.value || !finding) startFind(); if (findInput.value) call('find', findInput.value, { forward: by > 0 }); });
+addEventListener('edit-mark', (e) => editById(e.detail));
+on('editMark', editById);
+function editById(id) { const b = app.saved.bookmarks.find((x) => x.id === id); if (b) editMark(b, { open: (el) => openOverlay(el, $('marks').hidden ? mark : $('marks')), close: closeOverlay, say });
+}
 on('find', startFind);
 on('site', openSite);
 on('logins', openLogins);

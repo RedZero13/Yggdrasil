@@ -21,7 +21,7 @@ export function translator(words) {
   const patterns = Object.keys(words).filter((k) => /\{\d\}/.test(k)).map((k) => {
     const order = [...k.matchAll(/\{(\d)\}/g)].map((m) => Number(m[1]));
     const literal = k.replace(/\{\d\}/g, '');
-    return { counts: literal.replace(/[^a-z]/gi, '').length < 4, size: literal.length, order, test: new RegExp(`^${k.split(/\{\d\}/).map(escape).join('([^]*?)')}$`), to: words[k] };
+    return { counts: !/^[A-Z]/.test(k) && literal.replace(/[^a-z]/gi, '').length < 4, size: literal.length, order, test: new RegExp(`^${k.split(/\{\d\}/).map(escape).join('([^]*?)')}$`), to: words[k] };
   }).sort((a, b) => b.size - a.size);
   const known = new Map();
 

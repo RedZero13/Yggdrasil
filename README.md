@@ -32,6 +32,8 @@ Needs Node 22 or later. Set `YGG_PROFILE=/some/folder` to use a separate profile
 
 **Productive.** Worlds keep parts of your life apart, each with its own colour and tree, and optionally its own sign-ins. Pages opened from a page branch off it in the sidebar. Tab groups, by hand or by site. Snooze a tab until a time you choose. Split view, vertical tabs, reader view, read aloud, whole-page capture, save as PDF and focus sessions, which also hold back notifications.
 
+**Familiar.** A bookmarks bar with folders, if you want one. Tabs drag out to windows of their own and back while their pages keep running, and a closed window comes back like a closed tab. On a Mac, two fingers sideways go back and forward and a pinch looks closer. Hold Back to see where a tab has been. Videos float over other windows. The keys people know from Chrome, Firefox and Safari work next to Yggdrasil's own.
+
 **Customisable.** Seven ready-made looks, or your own colour, tint, frame, typeface, size, density and corners. Toolbar buttons, Home panels, tab position, every shortcut, search engines, filters, CSS for any site and CSS for the browser itself.
 
 **Accessible.** Every screen is checked against WCAG 2.2 AA by an automated test, in light, dark, light-frame and high-contrast looks. Everything works from the keyboard, with F6 to move between parts of the window. Interface size goes from 80% to 160%, Atkinson Hyperlegible is one of the typefaces, and your system's contrast and motion settings are respected.
@@ -98,6 +100,7 @@ Only when you ask, or turn it on:
 - **Protected video:** on Linux, castLabs' Widevine support is partial, and services may refuse or lower the quality.
 - **Google sign-in** may refuse browsers built this way. See [the roadmap](docs/ROADMAP.md).
 - **Fingerprinting** protection covers canvas, sound, WebGL names, hardware, battery and connection details in pages. It doesn't cover workers or installed fonts, and isn't comparable to Tor Browser.
+- **Not here yet:** casting to a TV, live captions, dictation through a website (the Mac's own dictation works), selecting several tabs at once, and passkeys kept in iCloud or Google.
 - **Watching pages:** pages that refuse automated visits, or show a puzzle first, can't be watched.
 - **Importing passwords on Windows:** Chromium browsers there don't let other apps read them, so use their CSV export.
 - **Notifications:** Electron has no web push, so a site has to be running to tell you anything. Turn on “Keep running for messages” for a site and it stays connected with its tab or every window closed. That uses some memory, and stops when you quit.
