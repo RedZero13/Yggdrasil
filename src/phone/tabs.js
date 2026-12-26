@@ -1,7 +1,7 @@
 import { hostOf } from '/shared/url.js';
 import { articleCode, articlePage, readingCode, readingCss } from '/shared/reading.js';
 import { ask, tell, on } from './native.js';
-import { changed, history, keepIcon, isOurs, resolve, settings, suite, sync, tabsFile } from './state.js';
+import { changed, history, isApple, keepIcon, isOurs, resolve, settings, suite, sync, tabsFile } from './state.js';
 import { closeAll, question, toast } from './sheet.js';
 
 const READ = 'https://read.yggdrasil.invalid/';
@@ -136,7 +136,7 @@ on('ask', async (m) => {
   const host = m.host?.replace(/^www\./, '');
   if (m.id !== tabs.current && m.what !== 'download') { say(null); return; } // Only the page being looked at may ask.
   if (m.what === 'signin') { const { signIn } = await import('./panels.js'); say(await signIn(host, m.realm)); return; }
-  const [title, text, yes] = m.what === 'download' ? [`Save ${m.name}?`, `From ${isOurs(`https://${host}/`) ? 'this app' : host || 'this page'}${m.size > 0 ? `, ${(m.size / 1e6).toFixed(1)} MB` : ''}. It goes to your phone’s Downloads.`, 'Save']
+  const [title, text, yes] = m.what === 'download' ? [`Save ${m.name}?`, `From ${isOurs(`https://${host}/`) ? 'this app' : host || 'this page'}${m.size > 0 ? `, ${(m.size / 1e6).toFixed(1)} MB` : ''}. ${isApple ? 'You’ll find it in the Files app.' : 'It goes to your phone’s Downloads.'}`, 'Save']
     : m.what === 'outside' ? [`Open ${m.app}?`, 'This page wants to open another app.', 'Open']
       : m.what === 'video' ? ['Play protected video?', `${host} uses your phone’s built-in copy protection, which gives it a way to recognise this phone.`, 'Play'] : [`Let ${host} ${ASKS[m.what] ?? 'do that'}?`, '', 'Allow'];
   say({ yes: await question(title, text, [['no', m.what === 'download' ? 'Cancel' : 'Don’t allow'], ['yes', yes, 'primary']]) === 'yes' });

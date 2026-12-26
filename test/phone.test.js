@@ -317,3 +317,94 @@ test('the language changes at once, back and forth, and is this phone’s own', 
     assert.deepEqual(p.problems, []);
   } finally { await p.close(); }
 });
+
+// ── On an iPad, and other wide screens ──
+
+const ipad = { width: 1180, height: 820, boot: { system: 'ipados', device: 'iPad', engine: '26.1', isDefault: true } };
+const strip = (p) => p.page.locator('.strip');
+
+test('with room for them, tabs go along the top', async () => {
+  const p = await phone({ ...ipad, kept: { ...known } });
+  try {
+    await p.say('insets', { top: 24, bottom: 20, left: 0, right: 0, keys: false });
+    await until(() => p.last('layout').top > 90 && p.last('layout').bottom === -20, 'the page starts under the bar and ends at the edge of the glass');
+    const open = async (url, title, more) => { await p.say('asked', { text: url }); await p.arrive(url, title, more); };
+    await open('https://a.example/', 'First'); await open('https://b.example/', 'Second', { blocked: null, back: true });
+    assert.deepEqual(await strip(p).locator('.go > :last-child').allInnerTexts(), ['First', 'Second']);
+    assert.equal(await strip(p).locator('[aria-current="true"] > :last-child').innerText(), 'Second');
+    await p.page.getByRole('button', { name: 'This site: Shields on' }).waitFor();
+    await p.press('Back'); assert.equal(p.last('back').id, p.last('open').id);
+    await p.press('First'); assert.equal(await strip(p).locator('[aria-current="true"] > :last-child').innerText(), 'First');
+    await p.press('Close Second'); await until(async () => (await strip(p).locator('li').count()) === 1);
+    await p.press('Undo'); await until(async () => (await strip(p).locator('li').count()) === 2);
+    // Many tabs stay in one row, wide enough to press, and the one in use is in view.
+    for (let i = 0; i < 14; i++) await p.press('New tab');
+    await until(() => strip(p).evaluate((el) => { const li = el.querySelector('[aria-current]').parentElement.getBoundingClientRect(); const box = el.getBoundingClientRect(); return el.scrollWidth > el.clientWidth && li.width >= 130 && li.left >= box.left && li.right <= box.right + 1; }), 'the tab in use to be in view');
+    assert.deepEqual(p.problems, []);
+  } finally { await p.close(); }
+});
+
+test('a keyboard works the tabs', async () => {
+  const p = await phone({ ...ipad, kept: { ...known } });
+  try {
+    await p.say('asked', { text: 'https://a.example/' }); await p.arrive('https://a.example/', 'First', { forward: true });
+    await p.say('key', { what: 'new' });
+    const field = p.page.locator('form.address input');
+    await field.waitFor(); await p.page.keyboard.type('b.example'); await p.page.keyboard.press('Enter'); await p.arrive('https://b.example/', 'Second');
+    const now = () => strip(p).locator('[aria-current="true"] > :last-child').innerText();
+    assert.equal(await now(), 'Second');
+    for (const [what, title] of [['next', 'First'], ['previous', 'Second'], ['tab1', 'First'], ['tab9', 'Second']]) { await p.say('key', { what }); assert.equal(await now(), title, what); }
+    await p.say('key', { what: 'find' }); await until(() => p.last('finder')?.id === p.last('open').id, 'the system’s own find bar');
+    await p.say('key', { what: 'bookmark' }); await until(() => /b\.example/.test(p.kept.saved ?? ''), 'the bookmark');
+    await p.say('key', { what: 'close' }); assert.equal(await now(), 'First');
+    await p.say('key', { what: 'forward' }); await until(() => p.last('forward'));
+    await p.say('key', { what: 'history' }); await p.page.getByRole('heading', { name: 'Library' }).waitFor();
+    await p.say('key', { what: 'address' }); await field.waitFor(); await until(async () => (await p.page.locator('dialog[open]').count()) === 1, 'one panel at a time');
+    assert.deepEqual(p.problems, []);
+  } finally { await p.close(); }
+});
+
+test('on an iPad every screen passes the accessibility rules, and says iPad', async () => {
+  await Promise.all([[false, 'en-US'], [true, 'en-US'], [false, 'es-MX'], [false, 'hi-IN']].map(async ([dark, locale]) => {
+    const p = await phone({ ...ipad, dark, locale, answers: { confirm: () => true }, kept: { ...known } });
+    const words = locale === 'en-US' ? {} : JSON.parse(fs.readFileSync(new URL(`../src/shared/lang/${locale.slice(0, 2)}.json`, import.meta.url)));
+    const say = (x) => words[x] ?? x;
+    const wrong = new Set();
+    const look = async (where) => {
+      await audit(p, `iPad ${locale} ${dark ? 'dark' : 'light'}, ${where}`);
+      const text = await p.page.evaluate(() => document.body.innerText);
+      for (const x of text.split('\n')) if (/\bphone\b|\bteléfono\b|(?<![\u0900-\u097F])फ़ोन(?![\u0900-\u097F])|Android|Chromium/.test(x)) wrong.add(`${where}: ${x}`);
+    };
+    try {
+      await look('Home');
+      await p.say('asked', { text: 'https://a.example/' }); await p.arrive('https://a.example/', 'First', { blocked: null });
+      await p.page.locator('.shield').click(); await look('a site'); await p.say('back'); await p.page.waitForTimeout(60);
+      await p.press(say('Menu')); await look('the menu'); await p.press(say('Settings')); await look('Settings');
+      for (const s of ['Appearance', 'Shields', 'Privacy', 'About', 'Sync']) { await p.page.locator('dialog').last().getByRole('button', { name: say(s) }).first().click(); await look(s); await p.say('back'); await p.page.waitForTimeout(80); }
+      await p.say('back');
+      p.say('ask', { key: 'd', id: p.last('open').id, what: 'download', host: 'x.example', name: 'tide.pdf', size: 2e6 }); await p.page.locator('dialog[open]').waitFor(); await look('a download'); await p.say('back');
+      await p.say('lost', { id: p.last('open').id, crashed: false }); await look('no memory');
+      assert.deepEqual([...wrong], []);
+      assert.deepEqual(p.problems, []);
+    } finally { await p.close(); }
+  }));
+});
+
+test('newer block lists are made ready for Apple’s page engine', async () => {
+  const list = '||ads.test^\nexample.com##.promo\nexample.com##+js(set, a, 1)\n';
+  const got = {};
+  const p = await phone({ ...ipad, kept: { ...known }, answers: { rules: (m) => { got[m.name] = JSON.parse(m.text); return null; }, rulesDone: () => null } });
+  try {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url, o) => (String(url).startsWith('https://raw.githubusercontent.com/') ? new Response(list) : real(url, o));
+    try { await p.say('lists'); await until(() => p.last('rulesDone'), 'the lists'); } finally { globalThis.fetch = real; }
+    assert.ok(p.last('rulesDone').lists.includes('ads-block') && got['ads-block'].some((r) => /ads/.test(r.trigger['url-filter'])));
+    assert.deepEqual([...new Set(got.scripts.on['example.com'])], ['set, a, 1']);
+  } finally { await p.close(); }
+});
+
+test('the iPhone and iPad code serves the interface under the same rules as Android', () => {
+  const rules = (file) => /(?:FACE_RULES|faceRules) = "([^"]+)"/.exec(fs.readFileSync(new URL(file, import.meta.url), 'utf8'))[1];
+  assert.equal(rules('../ios/Yggdrasil/Files.swift'), rules('../android/app/src/main/kotlin/world/terratalesmedia/yggdrasil/Files.kt'));
+  assert.ok(fs.readFileSync(new URL('../ios/Yggdrasil/Dangers.swift', import.meta.url), 'utf8').includes(`"${DANGERS_URL}"`));
+});

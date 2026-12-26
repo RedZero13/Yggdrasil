@@ -1,11 +1,11 @@
-import { h, icon, iconButton } from '/ui/dom.js';
+import { favicon, h, icon, iconButton, reconcile } from '/ui/dom.js';
 import { hostOf } from '/shared/url.js';
-import { speak } from '/ui/language.js';
+import { finishWith, speak } from '/ui/language.js';
 import { datesIn, pickLanguage } from '/shared/language.js';
 import { on, tell } from './native.js';
-import { apply, boot, isOurs, nameOf, onChange, own, settings, setOwn, shieldsOff, suite, sync } from './state.js';
-import { closeTop, dock, redraw, toast } from './sheet.js';
-import { addressOf, back, current, go, goHome, show, tabs } from './tabs.js';
+import { apply, boot, DEVICE, iconFor, isApple, isMarked, isOurs, mark, nameOf, onChange, own, settings, setOwn, shieldsOff, suite, sync } from './state.js';
+import { closeAll, closeTop, dock, isWide, redraw, toast } from './sheet.js';
+import { addressOf, back, close, current, go, goHome, newTab, show, tabs } from './tabs.js';
 import { openAddress, openHeld, openLibrary, openMenu, openSite, openTabs } from './panels.js';
 import { drawHome } from './home.js';
 
@@ -39,16 +39,54 @@ const tabsButton = h('button.count', { onclick: () => openTabs() }, number);
 const homeButton = iconButton('house', 'Home', goHome);
 const pill = h('div.pill', shield, address);
 const shelf = h('div.shelf', [['bookmark', 'Bookmarks', 'bookmarks'], ['history', 'History', 'history']].map(([i, label, view]) => h('button', { onclick: () => openLibrary(view) }, icon(i, 20), h('span', label))));
-const usual = h('div.buttons', homeButton, pill, shelf, tabsButton, iconButton('ellipsis-vertical', 'Menu', openMenu));
+// With room for them, tabs go along the top, and the buttons for the page beside its address.
+const strip = h('ul.strip', { 'aria-label': 'Tabs' });
+const top = h('div.top-tabs', strip, iconButton('plus', 'New tab', () => newTab(!!current().private)));
+const backButton = iconButton('arrow-left', 'Back', back);
+const forwardButton = iconButton('arrow-right', 'Forward', () => tell('forward', { id: tabs.current }));
+const reloadButton = iconButton('rotate-cw', 'Reload', () => reload());
+const usual = h('div.buttons', h('div.steps-through', backButton, forwardButton, reloadButton), homeButton, pill, shelf, tabsButton, iconButton('ellipsis-vertical', 'Menu', openMenu));
 
 const found = h('span.num', { role: 'status' });
 const seek = h('input', { type: 'search', 'aria-label': 'Find in page', placeholder: 'Find in page', enterkeyhint: 'search', oninput: () => { if (!seek.value) found.textContent = ''; tell('find', { id: tabs.current, text: seek.value }); }, onfocus: () => dock(true), onblur: () => dock(false) });
 const finder = h('form.buttons', { hidden: true, onsubmit(e) { e.preventDefault(); tell('next', { id: tabs.current }); seek.blur(); } }, seek, found,
   iconButton('chevron-up', 'Previous match', () => tell('next', { id: tabs.current, down: false }), { type: 'button' }), iconButton('chevron-down', 'Next match', () => tell('next', { id: tabs.current }), { type: 'button' }), iconButton('x', 'Close find', () => closeFind(), { type: 'button' }));
-export function openFind() { usual.hidden = true; finder.hidden = false; seek.focus(); }
+function reload() { const t = current(); if (t.failed) go(t.failed.url); else tell(t.url && t.progress < 100 ? 'stop' : 'reload', { id: t.id }); }
+export function openFind() {
+  if (isApple) { tell('finder', { id: tabs.current }); return; } // The system has a good one.
+  usual.hidden = true; finder.hidden = false; seek.focus();
+}
 function closeFind() { if (finder.hidden) return false; tell('find', { id: tabs.current, text: '' }); found.textContent = ''; seek.value = ''; finder.hidden = true; usual.hidden = false; dock(false); return true; }
 on('found', (m) => { found.textContent = seek.value ? (m.of ? `${m.at} of ${m.of}` : 'No matches') : ''; });
-bar.append(line, usual, finder);
+bar.append(line, top, usual, finder);
+
+/** Phones on their side are wide but not tall. The screen decides that rather than the window, which a keyboard shrinks. */
+function room() {
+  const wide = innerWidth >= 700 && Math.min(screen.width, screen.height) >= 600;
+  if (wide !== isWide()) { if (wide) root.dataset.wide = ''; else delete root.dataset.wide; }
+  top.hidden = !wide;
+}
+let seen = '';
+function drawStrip() {
+  const { private: isPrivate, id } = current();
+  reconcile(strip, tabs.list.filter((t) => !!t.private === !!isPrivate), (t) => t.id,
+    (t) => h('li', h('button.go', { onclick: () => show(t.id) }), iconButton('x', '', () => close(t.id))),
+    (li, t) => {
+      const url = addressOf(t);
+      const name = t.url ? t.title || nameOf(url) || url : 'Home';
+      const icon16 = t.url ? iconFor(url) : null;
+      const [open, shut] = li.children;
+      const next = JSON.stringify([name, icon16, url]);
+      if (li.dataset.of !== next) {
+        li.dataset.of = next;
+        open.replaceChildren(t.url ? favicon(isPrivate ? null : icon16, url, 18) : icon('house', 18), h('span', t.url ? { translate: 'no' } : {}, name));
+        open.title = name;
+        shut.setAttribute('aria-label', `Close ${name}`);
+      }
+      if (t.id === id) open.setAttribute('aria-current', 'true'); else open.removeAttribute('aria-current');
+    });
+  if (seen !== id + strip.childElementCount) { seen = id + strip.childElementCount; strip.querySelector('[aria-current]')?.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: root.dataset.still === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); }
+}
 
 let drawnFor = '';
 function drawBar() {
@@ -59,13 +97,24 @@ function drawBar() {
   const off = t.url && shieldsOff(url);
   const open = url.startsWith('http:');
   // On Home, the field in the middle of the screen is the one to type in.
-  homeButton.hidden = pill.hidden = !t.url;
-  shelf.hidden = !!t.url;
+  const wide = isWide();
+  homeButton.hidden = !t.url;
+  pill.hidden = !t.url && !wide;
+  shelf.hidden = !!t.url && !wide;
+  if (wide) {
+    drawStrip();
+    backButton.disabled = !t.url && !t.from;
+    forwardButton.disabled = !t.forward || !!t.failed;
+    const busy = t.url && !t.failed && t.progress < 100;
+    reloadButton.disabled = !t.url;
+    reloadButton.setAttribute('aria-label', busy ? 'Stop' : 'Reload');
+    reloadButton.replaceChildren(icon(busy ? 'x' : 'rotate-cw', 20));
+  }
   shield.hidden = !t.url || !!t.failed || isOurs(url);
   shield.replaceChildren(icon(open ? 'lock-open' : off ? 'shield-off' : 'shield', 18), t.blocked && !off ? h('span', t.blocked > 99 ? '99+' : t.blocked) : '');
-  shield.setAttribute('aria-label', `This site: ${open ? 'not encrypted, ' : ''}${off ? 'Shields off' : `${t.blocked || 'nothing'} blocked`}`);
-  address.replaceChildren(t.source ? icon('book-open', 16) : '', h('span', { translate: 'no' }, host || url));
-  address.setAttribute('aria-label', `Address: ${host || url}. Edit`);
+  shield.setAttribute('aria-label', `This site: ${open ? 'not encrypted, ' : ''}${off ? 'Shields off' : t.blocked === null ? 'Shields on' : `${t.blocked || 'nothing'} blocked`}`);
+  address.replaceChildren(t.source ? icon('book-open', 16) : '', t.url ? h('span', { translate: 'no' }, host || url) : h('span', 'Search or enter address'));
+  if (t.url) address.setAttribute('aria-label', `Address: ${host || url}. Edit`); else address.removeAttribute('aria-label');
   const n = tabs.list.filter((x) => !!x.private === !!t.private).length;
   number.textContent = n > 99 ? '∞' : n;
   tabsButton.setAttribute('aria-label', `Tabs, ${n} open`);
@@ -106,13 +155,35 @@ on('dark', (m) => { dark = m.dark; draw(); });
 on('insets', (m) => {
   for (const side of ['top', 'left', 'right']) root.style.setProperty(`--in-${side}`, `${m[side]}px`);
   root.style.setProperty('--in-bottom', `${m.keys ? 0 : m.bottom}px`);
+  root.style.setProperty('--in-corner', `${m.corner ?? 0}px`);
+  low = m.bottom;
   measure();
 });
-/** The page takes the space above the bar. */
-function measure() { tell('layout', { top: 0, bottom: bar.offsetHeight - parseFloat(getComputedStyle(bar).paddingBottom) }); }
+/** The page takes the space the bar leaves. Beside a bar at the top it reaches the edge of the glass, as pages do in Safari. */
+let low = 0;
+function measure() {
+  room();
+  if (isWide()) tell('layout', { top: bar.offsetHeight, bottom: isApple ? -low : 0 }); else tell('layout', { top: 0, bottom: bar.offsetHeight - parseFloat(getComputedStyle(bar).paddingBottom) });
+}
 new ResizeObserver(measure).observe(bar);
+addEventListener('resize', () => { const was = isWide(); room(); if (was !== isWide()) { draw(); measure(); } });
 on('back', () => { if (!closeTop() && !closeFind()) back(); });
 on('held', openHeld);
+/** Shortcuts on a keyboard, for the devices that pass them on. */
+const KEYS = {
+  new: () => { newTab(); openAddress(''); }, private: () => { newTab(true); openAddress(''); }, close: () => close(tabs.current), address: () => openAddress(),
+  reload: () => { if (current().url) reload(); }, find: () => { if (current().url) openFind(); }, print: () => { if (current().url) tell('print', { id: tabs.current }); }, back, forward: () => tell('forward', { id: tabs.current }),
+  bookmark: () => { const t = current(); const url = addressOf(t); if (!t.url || isOurs(url)) return; const was = isMarked(url); mark(url, t.title); toast(was ? 'Bookmark removed.' : 'Bookmarked.'); },
+  history: () => openLibrary('history'), settings: () => import('./settings.js').then((m) => m.openSettings()), next: () => step(1), previous: () => step(-1),
+};
+const beside = () => tabs.list.filter((t) => !!t.private === !!current().private);
+function step(by) { const all = beside(); show(all.at((all.findIndex((t) => t.id === tabs.current) + by) % all.length).id); }
+on('key', ({ what }) => {
+  closeAll();
+  const at = /^tab(\d)$/.exec(what)?.[1];
+  if (at) { const all = beside(); const t = at === '9' ? all.at(-1) : all[at - 1]; if (t) show(t.id); } else KEYS[what]?.();
+});
+on('lists', () => { if (settings.get('shields.update')) import('./lists.js').then((m) => m.freshLists()).catch((err) => console.warn('Lists:', err.message)); });
 on('here', (m) => { boot.isDefault = m.isDefault; if (sync.isOn && Date.now() - (sync.store.data.last ?? 0) > 60_000) sync.now(); });
 
 if (boot.suite) await import('/suite/index.js').then((m) => m.join(suite, { go, toast })).catch((err) => console.error(err));
@@ -129,6 +200,9 @@ async function talk() {
   draw();
 }
 onChange(() => { talk(); draw(); });
+// Words are written for a phone. Here they're about whichever device this is.
+if (DEVICE !== 'phone') finishWith((text) => text.replace(/\bphone\b|\bteléfono\b|(?<![\u0900-\u097F])फ़ोन(?![\u0900-\u097F])/g, DEVICE));
+room();
 apply();
 await talk();
 const t = current();

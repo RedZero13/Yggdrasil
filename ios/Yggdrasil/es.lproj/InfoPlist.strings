@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Los sitios que permitas pueden usar la cámara, y sirve para escanear un código de sincronización.";
+"NSMicrophoneUsageDescription" = "Los sitios que permitas pueden usar el micrófono.";
+"NSLocationWhenInUseUsageDescription" = "Los sitios que permitas pueden saber dónde estás.";
+"NSFaceIDUsageDescription" = "Abre tus notas bloqueadas.";
+"NSLocalNetworkUsageDescription" = "Yggdrasil puede sincronizarse con tus otros dispositivos en esta red y abrir páginas en ella.";

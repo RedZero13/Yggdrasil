@@ -19,7 +19,7 @@ before(async () => {
     else r.end(`<title>${q.url}</title><button onclick="navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }).then((s) => { document.title = 'Shared ' + s.getVideoTracks().length; }, (e) => { document.title = 'No: ' + e.name; })">Share</button>`);
   });
   await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
-  k = await launch({ port: server.address().port, settings: { 'shields.https': false } });
+  k = await launch({ port: server.address().port, settings: { 'shields.https': false }, env: { YGG_OWN_PICKER: '1' } });
   await k.main(({ dialog }) => { globalThis.asked = []; globalThis.say = 1; dialog.showMessageBoxSync = (_w, o) => { globalThis.asked.push(o.message); return globalThis.say; }; });
 });
 after(async () => { await k?.close(); server?.closeAllConnections(); server?.close(); });

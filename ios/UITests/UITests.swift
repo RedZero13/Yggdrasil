@@ -1,0 +1,83 @@
+import XCTest
+
+/// The whole app on a simulator, used the way a person would. The pages come from ios/server.mjs.
+final class UITests: XCTestCase {
+    private let app = XCUIApplication()
+    private var web: XCUIElementQuery { app.webViews }
+
+    override func setUp() { continueAfterFailure = false }
+    private func look(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+    @discardableResult private func see(_ e: XCUIElement, _ why: String = "", _ s: Double = 30) -> XCUIElement { XCTAssertTrue(e.waitForExistence(timeout: s), "\(why) \(e)"); return e }
+    private func says(_ text: String) -> XCUIElement { web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+    private func go(_ to: String) {
+        see(web.buttons.matching(NSPredicate(format: "label == 'Search or enter address' OR label BEGINSWITH 'Address:'")).firstMatch).tap()
+        let field = see(web.textFields["Search or enter address"])
+        field.typeText(to + "\n")
+    }
+
+    func testABrowserSomeoneCouldUse() {
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+        app.launch()
+        see(web.buttons["Start browsing"], "the welcome", 60)
+        look("1 welcome")
+        web.buttons["Start browsing"].tap()
+        see(web.buttons["Add site"])
+        look("2 home")
+
+        go("http://localhost:8123/")
+        see(says("Hello from a page"))
+        see(says("GPC true"), "privacy signal")
+        see(says("Ad script blocked"), "blocking", 60)
+        see(says("Tracker blocked"), "blocking")
+        XCTAssertTrue(says("Desktop").exists == (UIDevice.current.userInterfaceIdiom == .pad))
+        look("3 page")
+
+        // A link that opens a tab of its own, and closing it.
+        see(web.links["Opens another"]).tap()
+        see(says("The other page"))
+        look("4 second tab")
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            see(web.buttons["Close Other"]).tap()
+            see(says("Hello from a page"))
+        }
+
+        // Messages, and what a file asks.
+        go("http://localhost:8123/asks")
+        see(app.alerts.staticTexts["Is this all right?"])
+        app.alerts.buttons["OK"].tap()
+        see(says("You said true"))
+        see(web.links["A file"]).tap()
+        see(web.buttons["Save"]).tap()
+        see(says("tide.txt was saved to Files."))
+
+        // Panels come in front of the page, and it's still there after.
+        web.buttons["Menu"].tap()
+        see(web.buttons["Reading mode"])
+        look("5 menu")
+        web.buttons["Close"].firstMatch.tap()
+
+        // An address that doesn't exist says so.
+        go("http://localhost:8124/")
+        see(says("The site didn’t answer"))
+        look("6 trouble")
+
+        // Reading mode, on a page long enough for it.
+        go("http://localhost:8123/long")
+        see(says("Paragraph 1"))
+        web.buttons["Menu"].tap()
+        see(web.buttons["Reading mode"]).tap()
+        sleep(2)
+        look("7 reading")
+        web.buttons["Menu"].tap()
+        see(web.buttons["Leave reading mode"])
+        web.buttons["Settings"].firstMatch.tap()
+        see(web.buttons["Shields"])
+        look("8 settings")
+
+        // It all comes back.
+        app.terminate()
+        app.launch()
+        see(says("Paragraph 1"), "the tab from before", 60)
+        look("9 again")
+    }
+}

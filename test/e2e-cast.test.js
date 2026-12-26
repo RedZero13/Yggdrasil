@@ -123,9 +123,13 @@ test('a television without a Chromecast plays videos, and a closed list stops lo
   await dialog().getByRole('radio', { name: 'Living Room' }).check();
   const before = tv.cast.played.length;
   await dialog().getByRole('button', { name: 'Play', exact: true }).click();
-  await until(() => tv.cast.played.length > before, 'the screen', 8000);
-  assert.ok(tv.cast.played.at(-1).body.length > 5000);
-  await row().getByRole('button', { name: 'Stop casting' }).click();
+  // A Mac that doesn't let the app record its screen has to be told so in words.
+  if (await k.main(({ systemPreferences }) => process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') !== 'granted')) await k.ui.getByText('isn’t allowed to record the screen').waitFor();
+  else {
+    await until(() => tv.cast.played.length > before, 'the screen', 8000);
+    assert.ok(tv.cast.played.at(-1).body.length > 5000);
+    await row().getByRole('button', { name: 'Stop casting' }).click();
+  }
   await k.call('set', 'cast.on', false);
   await k.call('command', 'page.cast');
   await k.ui.getByText('Casting is turned off in Settings.').first().waitFor();

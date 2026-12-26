@@ -1,6 +1,6 @@
 import { h, icon, iconButton } from '/ui/dom.js';
 import { readPairing } from '/shared/sync.js';
-import { settings, sync } from './state.js';
+import { isApple, settings, sync } from './state.js';
 import { question, sheet, toast } from './sheet.js';
 import { ago } from './panels.js';
 
@@ -62,7 +62,7 @@ function running(body) {
     others.length ? '' : h('p.empty', 'None yet.'),
     h('h2', 'What to sync'),
     ...KINDS.map(([k, label]) => h('label.setting', h('span.label', { id: `k-${k}` }, label), h('input.switch', { id: `ks-${k}`, type: 'checkbox', role: 'switch', 'aria-labelledby': `k-${k}`, checked: settings.get(`sync.${k}`), onchange(e) { settings.set(`sync.${k}`, e.target.checked); } }))),
-    h('p.help', 'Passwords don’t sync to phones. Your phone’s own password manager fills them in: Google’s, 1Password, Bitwarden or another you’ve chosen in Android’s settings.'),
+    h('p.help', isApple ? 'Passwords don’t sync to phones. Your phone’s own password manager fills them in: Apple’s, 1Password, Bitwarden or another you’ve chosen in its settings.' : 'Passwords don’t sync to phones. Your phone’s own password manager fills them in: Google’s, 1Password, Bitwarden or another you’ve chosen in Android’s settings.'),
     h('div.actions', h('button', { id: 'sync-off', onclick: async () => { if (await question('Stop syncing on this phone?', 'Everything already here stays. Your other devices carry on.', [['no', 'Cancel'], ['yes', 'Stop', 'danger']]) === 'yes') { await sync.stop(); body.replaceChildren(); } } }, 'Stop syncing')));
   if (at) document.getElementById(at)?.focus();
 }

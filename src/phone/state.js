@@ -7,6 +7,9 @@ import { put, purge } from '/shared/notes.js';
 import { Syncer, web } from '/shared/syncer.js';
 
 export const boot = await ask('boot');
+/** Apple's devices: their own page engine, and some things only the system can do. */
+export const isApple = !!boot.system;
+export const DEVICE = { ipados: 'iPad', ios: 'iPhone' }[boot.system] ?? 'phone';
 const hears = new Set();
 /** Redraws whatever is on screen, once, after something changed. */
 export const onChange = (then) => { hears.add(then); return () => hears.delete(then); };
@@ -26,7 +29,7 @@ export function file(name, empty) {
   files.push(f);
   return f;
 }
-// Android may stop the app at any moment once it's out of sight.
+// The system may stop the app at any moment once it's out of sight.
 const leaves = new Set();
 /** Runs when the app goes out of sight. */
 export const onAway = (then) => leaves.add(then);
@@ -102,7 +105,7 @@ async function send(url, { method, headers, body }) {
   return { status: r.status, ok: r.status >= 200 && r.status < 300, headers: { get: (k) => (k.toLowerCase() === 'etag' ? r.etag || null : null) }, arrayBuffer: async () => fromBase64(r.body).buffer };
 }
 
-// ── Notes, memos and the journal ── Written down only once the phone's keystore has locked them.
+// ── Notes, memos and the journal ── Written down only once the device's keystore has locked them.
 
 class PhoneNotes {
   store = file('notes', { locked: '' });
@@ -135,7 +138,7 @@ export const notes = new PhoneNotes();
 
 class PhoneSync extends Syncer {
   type = 'phone';
-  system = 'android';
+  system = boot.system ?? 'android';
   safe = true;
   get name() { return this.store.data.name || boot.device || 'Phone'; }
   async keep(secret) { this.store.data.locked = await ask('lock', { text: JSON.stringify(secret) }); this.store.save(); }

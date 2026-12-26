@@ -6,6 +6,9 @@ const same = (text) => text;
 
 /** Says something in the interface's language, for the few words that don't end up on the screen by way of it. */
 export let say = same;
+/** A last touch to every word drawn, whatever the language. */
+let finish = same;
+export const finishWith = (then) => { finish = then; };
 let watching = false;
 /** What was written in English before it was replaced, so that the language can change again. */
 const texts = new WeakMap(); const names = new WeakMap();
@@ -34,10 +37,11 @@ function walk(n) {
  * @param load gets the words of a language, or nothing if they can't be read
  */
 export async function speak(lang, load, root = document.documentElement) {
-  if (lang === root.lang) return;
+  if (lang === root.lang && (finish === same || watching)) return;
   const words = lang === 'en' ? null : await load(lang);
   if (lang !== 'en' && !words) return;
-  say = words ? translator(words) : same;
+  const said = words ? translator(words) : same;
+  say = finish === same ? said : (text) => finish(said(text));
   root.lang = lang;
   if (!watching) {
     watching = true;

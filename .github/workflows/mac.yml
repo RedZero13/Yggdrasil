@@ -10,13 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: macos-latest, arch: arm64 }
-          - { os: macos-15-intel, arch: x64 }
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest # Apple silicon only.
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,17 +23,17 @@ jobs:
       - name: Open the packaged app and look at it
         run: npm run smoke -- dist/mac*/Yggdrasil.app/Contents/MacOS/Yggdrasil smoke
       - run: codesign --verify --deep --strict --verbose=2 dist/mac*/Yggdrasil.app
-      - run: cd dist && shasum -a 256 *.dmg *.zip | tee "sha256-${{ matrix.arch }}.txt"
+      - run: cd dist && shasum -a 256 *.dmg *.zip | tee "sha256-arm64.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: Yggdrasil for Mac (${{ matrix.arch == 'arm64' && 'Apple silicon' || 'Intel' }})
+          name: Yggdrasil for Mac (Apple silicon)
           path: |
             dist/*.dmg
             dist/sha256-*.txt
           compression-level: 0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: 'screenshots-${{ matrix.arch }}', path: smoke }
+        with: { name: 'screenshots-arm64', path: smoke }
       - run: npm test
         timeout-minutes: 15

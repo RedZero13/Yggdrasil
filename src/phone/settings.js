@@ -2,7 +2,7 @@ import { h, icon } from '/ui/dom.js';
 import { SCHEMA } from '/shared/settings.js';
 import { MAKER, NAME, TAGLINE } from '/shared/about.js';
 import { ask, tell } from './native.js';
-import { boot, engines, history, own, setOwn, settings, sites, sync } from './state.js';
+import { boot, DEVICE, engines, history, isApple, own, setOwn, settings, sites, sync } from './state.js';
 import { question, row, sheet, toast } from './sheet.js';
 
 /** One setting, drawn from the same description as on computers. */
@@ -27,11 +27,12 @@ function control(key, { label, help } = {}) {
 
 const SECTIONS = {
   look: ['Appearance', 'palette', () => [control('look.language', { help: 'Yggdrasil’s own menus and screens. Sites and the apps that come with it stay as they are.' }), control('look.theme'), control('look.hue', { help: 'Tints the whole app.' }), control('look.tint'), control('look.frame', { help: 'The bar around the page, when the theme is light.' }), control('look.font'), control('look.contrast'), control('look.still'),
-    zoom(), control('darken', { label: 'Dark pages', help: 'When the phone is dark, darkens sites that have no dark look of their own.' })]],
+    zoom(), isApple ? '' : control('darken', { label: 'Dark pages', help: 'When the phone is dark, darkens sites that have no dark look of their own.' })]],
   search: ['Search', 'search', () => [control('search.engine')]],
   shields: ['Shields', 'shield', () => [control('shields.enabled'), control('shields.ads'), control('shields.trackers'), control('shields.annoyances'), control('ai.show', { label: 'Show AI answers', help: 'Off hides AI answers and chat buttons on search engines and other sites.' }), control('shields.https'), control('shields.params'),
     control('shields.danger', { help: 'Phishing, scams and malware. The list is on your phone, so nobody learns which sites you open.' }),
-    control('safe', { label: 'Also use Google Safe Browsing', help: 'A second list, kept by Android. Sometimes part of a scrambled address is checked with Google. Yggdrasil never sends the address itself.' }), offList()]],
+    isApple ? control('safe', { label: 'Also use Safari’s warnings', help: 'A second list, the one Safari uses. Sometimes part of a scrambled address goes through Apple to whoever keeps that list, such as Google. Yggdrasil never sends the address itself.' })
+      : control('safe', { label: 'Also use Google Safe Browsing', help: 'A second list, kept by Android. Sometimes part of a scrambled address is checked with Google. Yggdrasil never sends the address itself.' }), offList()]],
   privacy: ['Privacy', 'eye-off', () => [control('privacy.history'), clearing()]],
   reader: ['Reading mode', 'book-open', () => ['size', 'font', 'width', 'lines', 'letters', 'theme', 'pictures', 'links'].map((k) => control(`reader.${k}`))],
   about: ['About', 'info', about],
@@ -60,7 +61,7 @@ function clearing() {
 }
 function about() {
   return [h('div.about', h('img', { src: '/ui/mark.svg', alt: '', width: 72, height: 72 }), h('div', h('p.name', NAME), h('p.tagline', { translate: 'no' }, TAGLINE))),
-    h('dl', h('dt', 'Version'), h('dd', boot.version), h('dt', 'Page engine'), h('dd', `Chromium ${boot.engine}, updated by your phone`), h('dt', 'Licence'), h('dd', 'Mozilla Public License 2.0'), h('dt', 'Made by'), h('dd', MAKER)),
+    h('dl', h('dt', 'Version'), h('dd', boot.version), h('dt', 'Page engine'), h('dd', isApple ? `WebKit, from ${DEVICE === 'iPad' ? 'iPadOS' : 'iOS'} ${boot.engine}` : `Chromium ${boot.engine}, updated by your phone`), h('dt', 'Licence'), h('dd', 'Mozilla Public License 2.0'), h('dt', 'Made by'), h('dd', MAKER)),
     boot.isDefault ? '' : h('div.actions', h('button', { onclick: () => tell('default') }, 'Make it my default browser'))];
 }
 

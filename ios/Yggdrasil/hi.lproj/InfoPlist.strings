@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "जिन साइटों को आप अनुमति दें वे कैमरा इस्तेमाल कर सकती हैं, और उससे सिंक कोड स्कैन होता है।";
+"NSMicrophoneUsageDescription" = "जिन साइटों को आप अनुमति दें वे माइक्रोफ़ोन इस्तेमाल कर सकती हैं।";
+"NSLocationWhenInUseUsageDescription" = "जिन साइटों को आप अनुमति दें वे आपकी जगह जान सकती हैं।";
+"NSFaceIDUsageDescription" = "आपके लॉक किए नोट खोलता है।";
+"NSLocalNetworkUsageDescription" = "Yggdrasil इस नेटवर्क पर आपके दूसरे डिवाइसों से सिंक हो सकता है और यहाँ के पेज खोल सकता है।";

@@ -49,7 +49,7 @@ test('a dangerous site is stopped before anything is sent, with a way back', asy
   assert.equal(await k.ui.getByRole('button', { name: 'Open it anyway' }).isVisible(), false, 'going on takes a second step');
   await k.ui.getByRole('button', { name: 'Go back' }).click();
   await until(async () => { const t = await k.current(); return !t.error && t.url === 'http://fine.test/'; }, 'the page before');
-  assert.equal(await k.page('document.title'), 'fine');
+  await until(async () => (await k.page('document.title')) === 'fine', 'the page to be drawn again');
 });
 
 test('a redirect to one is stopped too, and it can be opened on purpose', async () => {

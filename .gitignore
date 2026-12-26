@@ -11,3 +11,10 @@ android/.kotlin/
 android/**/build/
 android/local.properties
 *.jks
+
+# The iPhone and iPad app
+ios/site/
+ios/Build.xcconfig
+ios/Team.xcconfig
+ios/build/
+xcuserdata/

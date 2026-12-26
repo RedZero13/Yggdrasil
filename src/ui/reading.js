@@ -26,7 +26,9 @@ export function readingRow(command) {
   async function outline(url) {
     if (shown === url) return;
     shown = url;
-    const heads = (await call('readerDo', 'contents')) ?? [];
+    const heads = await call('readerDo', 'contents');
+    if (shown !== url) return;
+    if (!heads) { shown = ''; if (row.isConnected) setTimeout(outline, 300, url); return; } // The page isn't dressed yet.
     contentsLabel.hidden = heads.length < 2;
     contents.replaceChildren(...heads.map((x) => h('option', { value: x.i }, `${'\u2003'.repeat(Math.max(0, x.level - 2))}${x.text}`)));
   }

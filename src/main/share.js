@@ -9,9 +9,10 @@ export class Share {
   constructor(tabFor) { this.tabFor = tabFor; this.open = new Map(); }
 
   attach(ses) {
+    // macOS 15 has a picker that needs no permission to record the screen. Tests look at ours, which older ones use.
     ses.setDisplayMediaRequestHandler((request, reply) => {
       this.ask(request).then((picked) => { try { reply(picked ?? {}); } catch { /* It was refused, which Electron says by throwing. */ } }, (err) => { console.warn('Sharing:', err.message); try { reply({}); } catch { /* The same. */ } });
-    }, { useSystemPicker: true });
+    }, { useSystemPicker: !process.env.YGG_OWN_PICKER });
   }
 
   async ask({ frame, userGesture, audioRequested }) {
@@ -21,7 +22,8 @@ export class Share {
     const { win, tab } = owner;
     const tabs = win.tabs.filter((t) => t.view && t.id !== tab.id && /^https?:/.test(t.url));
     const [sources, pictures] = await Promise.all([
-      desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: SIZE }).catch(() => []),
+      // While macOS asks whether screens may be recorded this gives no answer, and tabs can be shared without it.
+      Promise.race([desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: SIZE }).catch(() => []), new Promise((r) => { setTimeout(r, 4000, []); })]),
       Promise.all(tabs.map((t) => t.view.webContents.capturePage().then((i) => (i.isEmpty() ? null : i.resize({ width: SIZE.width }).toDataURL()), () => null))),
     ]);
     const id = randomUUID();

@@ -3,7 +3,7 @@ import { hostOf, siteOf } from '/shared/url.js';
 import { calculate } from '/shared/calc.js';
 import { parseWhen, sayWhen } from '/shared/when.js';
 import { ask, tell } from './native.js';
-import { boot, history, iconFor, isMarked, isOurs, keep, mark, nameOf, putOff, resolve, saved, setShields, settings, shieldsOff, suite, sync } from './state.js';
+import { boot, history, iconFor, isApple, isMarked, isOurs, keep, mark, nameOf, putOff, resolve, saved, setShields, settings, shieldsOff, suite, sync } from './state.js';
 import { OWN, question, row, sheet, toast } from './sheet.js';
 import { addressOf, close, closeMany, current, go, isReading, newTab, read, show, tabs } from './tabs.js';
 import { locale } from '/shared/language.js';
@@ -60,14 +60,15 @@ export function openAddress(text = isOurs(addressOf(current())) ? '' : addressOf
     s.close();
     if (adding) { const to = resolve(typed); if (to?.type === 'url') mark(to.url, bare(to.url), true); else toast('That isn’t a web address.'); } else if (typed === text) go(typed); else first?.();
   } }, icon(t.private ? 'hat-glasses' : 'search', 20), input, clear);
-  const s = sheet(adding ? 'Add a site to Launch' : 'Address', (body) => { body.replaceChildren(form, said, here, list); draw(); }, { full: true });
-  s.el.classList.add('typing');
+  const s = sheet(adding ? 'Add a site to Launch' : 'Address', (body) => { body.replaceChildren(form, said, here, list); draw(); }, { full: true, at: 'typing' });
   input.focus();
   input.select();
 }
 
 // ── The page's menu ──
 
+/** An iPad asks for the desktop version unless told otherwise. */
+const isDesktop = (t) => t.desktop ?? boot.system === 'ipados';
 export const share = (t) => tell('share', { text: addressOf(t), title: t.title ?? '' });
 export function openMenu() {
   const t = current();
@@ -89,7 +90,7 @@ export function openMenu() {
         row('text-cursor-input', 'Find in page', act(() => import('./app.js').then((a) => a.openFind()))),
         row('clock', 'Save for later', act(() => { putOff(url, t.title); toast('Saved for later.'); })),
         saved.data.bookmarks.some((b) => b.url === url && b.home) ? '' : row('house', 'Add to Home', act(() => { mark(url, t.title, true); toast('Added to your Home screen.'); })),
-        row('monitor', t.desktop ? 'Phone version of this site' : 'Desktop version of this site', act(() => { t.desktop = !t.desktop; tell('desktop', { id: t.id, on: t.desktop }); })),
+        row('monitor', isDesktop(t) ? (isApple ? 'Mobile version of this site' : 'Phone version of this site') : 'Desktop version of this site', act(() => { t.desktop = !isDesktop(t); tell('desktop', { id: t.id, on: t.desktop }); })),
         row('printer', 'Print or save as PDF', act(() => tell('print', { id: t.id })))) : '',
       h('div.items',
         row('plus', 'New tab', act(() => newTab())),
@@ -98,7 +99,7 @@ export function openMenu() {
         row('notebook-pen', 'Notes, memos and journal', act(() => import('./notes.js').then((m) => m.openNotes()))),
         row('library', 'Bookmarks, later and history', act(() => openLibrary())),
         row('settings', 'Settings', act(() => import('./settings.js').then((m) => m.openSettings())))));
-  }, { quiet: true });
+  }, { quiet: true, at: 'menu' });
 }
 
 // ── Tabs ──
@@ -173,14 +174,14 @@ export function openSite() {
     const secure = url.startsWith('https:');
     body.replaceChildren(
       h('p.state', icon(secure ? 'lock' : 'lock-open', 20), secure ? 'The connection is encrypted.' : 'This connection isn’t encrypted. Anyone on the network can read what you send.'),
-      h('label.setting', h('span', h('span.label', { id: 'sh' }, 'Shields'), h('span.help', off ? 'Ads and trackers can load on this site.' : t.blocked ? `${count(t.blocked, 'request')} blocked on this page.` : 'Nothing has needed blocking on this page.')),
+      h('label.setting', h('span', h('span.label', { id: 'sh' }, 'Shields'), h('span.help', off ? 'Ads and trackers can load on this site.' : t.blocked ? `${count(t.blocked, 'request')} blocked on this page.` : t.blocked === null ? 'Ads and trackers are stopped before they load.' : 'Nothing has needed blocking on this page.')),
         h('input.switch', { type: 'checkbox', role: 'switch', checked: !off, 'aria-labelledby': 'sh', disabled: !settings.get('shields.enabled'), onchange(e) { setShields(url, e.target.checked); s.draw(); body.querySelector('.switch').focus(); tell('reload', { id: t.id }); } })),
       h('p.help', off ? '' : 'If something on this site is broken, turn Shields off here.'),
       h('div.actions', h('button', { onclick: async () => {
         if (await question(`Sign out of ${siteOf(url)}?`, 'This deletes the cookies and data it keeps on this phone.', [['no', 'Cancel'], ['yes', 'Delete', 'danger']]) !== 'yes') return;
         await ask('forget', { site: url }); s.close(); tell('reload', { id: t.id }); toast('Cookies and data deleted.');
       } }, 'Delete cookies and data')));
-  }, { theirs: true });
+  }, { theirs: true, at: 'site' });
 }
 
 /** A press held on a link or picture. */

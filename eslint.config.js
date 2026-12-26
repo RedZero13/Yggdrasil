@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { ignores: ['dist/', 'resources/', 'suite/', 'android/'] },
+  { ignores: ['dist/', 'resources/', 'suite/', 'android/', 'ios/'] },
   js.configs.recommended,
   { languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
