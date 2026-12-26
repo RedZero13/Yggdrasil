@@ -19,26 +19,34 @@ async function listen(id, source) {
   running.set(id, () => { quiet(stream)(); ctx.close(); });
 }
 
+/** macOS asks whether the computer's sound may be taken, and gives nothing until that's answered. */
+const PATIENCE = 15_000;
+async function picture(what) {
+  const asked = navigator.mediaDevices.getDisplayMedia(what);
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => { asked.then((s) => quiet(s)(), () => {}); no(new Error('slow')); }, PATIENCE); });
+  try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+}
+
 async function film(id, { width, height, rate, bits }) {
-  const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { max: rate }, width: { max: width }, height: { max: height } }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  // A television gives up on a film without a sound track, so a silent one stands in.
-  let ctx = null;
-  if (!stream.getAudioTracks().length) {
-    ctx = new AudioContext();
-    const out = ctx.createMediaStreamDestination();
-    const hush = new ConstantSourceNode(ctx, { offset: 0 }); // With nothing connected no sound comes at all, and the recorder waits for it for ever.
-    hush.connect(out);
-    hush.start();
-    stream.addTrack(out.stream.getAudioTracks()[0]);
-  }
+  const from = await picture({ video: { frameRate: { max: rate }, width: { max: width }, height: { max: height } }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  // A television gives up on a film without a sound track, and the recorder waits for ever for a track that sends nothing,
+  // as a computer's does while it's quiet. So whatever sound there is goes over a steady silence.
+  const ctx = new AudioContext();
+  const out = ctx.createMediaStreamDestination();
+  const hush = new ConstantSourceNode(ctx, { offset: 0 });
+  hush.connect(out);
+  hush.start();
+  if (from.getAudioTracks().length) ctx.createMediaStreamSource(new MediaStream(from.getAudioTracks())).connect(out);
+  const stream = new MediaStream([...from.getVideoTracks(), ...out.stream.getAudioTracks()]);
   const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8,opus', videoBitsPerSecond: bits, audioBitsPerSecond: 160_000, videoKeyFrameIntervalDuration: 2000 });
   let turn = Promise.resolve(); // Chunks stay in order.
   recorder.ondataavailable = (e) => { if (e.data.size) turn = turn.then(async () => helper.send('film', { id, data: await e.data.arrayBuffer() })); };
   const end = () => { stop(id); helper.send('over', { id }); };
   recorder.onerror = end;
-  stream.getVideoTracks()[0].onended = end;
+  from.getVideoTracks()[0].onended = end;
   recorder.start(250);
-  running.set(id, () => { if (recorder.state !== 'inactive') recorder.stop(); quiet(stream)(); ctx?.close(); });
+  running.set(id, () => { if (recorder.state !== 'inactive') recorder.stop(); quiet(from)(); ctx.close(); });
 }
 
 function stop(id) { const end = running.get(id); running.delete(id); end?.(); }

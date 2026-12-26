@@ -77,7 +77,7 @@ test('a page gets only the device that was picked, and it can be taken back', as
   for (const kind of ['usb', 'hid', 'serial']) { // Chromium really asks. Little is plugged in here.
     await k.page(`document.title = 'Device'; window.kind = '${kind}'`);
     await click('button');
-    await form.getByText(/Nothing suitable is connected|tty/).waitFor(); // A test machine may have a serial port.
+    await form.getByText('Nothing suitable is connected').or(form.getByRole('radio')).first().waitFor(); // A test machine may have a port or a keyboard of its own.
     assert.equal(await form.getByRole('button', { name: 'Connect' }).isDisabled(), !(await form.getByRole('radio').count()));
     await k.ui.keyboard.press('Escape');
     await until(async () => /^(No: |Got)/.test((await k.current()).title), `closing means no ${kind}`); // HID answers with an empty list.

@@ -112,6 +112,14 @@ Electron leaves out Chromium's web push, which goes through Google. `push/servic
 
 A suite can add apps to the phone too, as files bundled at build time with their own rules for what they may load.
 
+## The iPhone and iPad app
+
+`ios/` is Swift around WebKit, with the same interface (`src/phone`) and the same messages as on Android. `node scripts/ios.mjs` puts what the app carries into `ios/site`, then `ios/Yggdrasil.xcodeproj` builds in Xcode 16 or later. WebKit won't let an app answer for `https`, so our own pages go by `ygg:` inside it, and `Address` in `Files.swift` translates.
+
+WebKit doesn't ask an app about each request. It takes rules beforehand, so `src/shared/content-rules.js` turns the lists into those, when the app is built and once a week after that. `test/content-rules.test.js` checks that they decide as the desktop's engine does. Scripts for sites are chosen in Swift before a page loads.
+
+Where the window is wide and the screen isn't a phone's, `data-wide` puts the bar and the tabs along the top. That works on Android tablets too. `.github/workflows/ios.yml` builds the app and uses it on a simulated iPad and iPhone.
+
 ## Watching pages
 
 `watch.js` reads each page in a hidden window with the session of the world it was added from, one page at a time. It loads no pictures, fonts or media, and can't download. A page is read twice when first added, and anything that already differs is remembered as noise. `src/shared/changes.js` compares the readings line by line and writes the summary. Feeds are fetched from a session that never holds a cookie.

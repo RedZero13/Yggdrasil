@@ -53,7 +53,7 @@ Encrypted at rest with the system's keychain, or with a password of their own, s
 
 Other browsers' files are copied and read, never changed. 1Password and Bitwarden are asked through their own command-line programs, which hold the vault and do their own unlocking.
 
-## The phone app
+## The phone and tablet apps
 
 | Concern | Here |
 |---|---|
@@ -62,10 +62,10 @@ Other browsers' files are copied and read, never changed. 1Password and Bitwarde
 | Bad certificates | Never passed, and there's no button to do so. |
 | Links into other apps | Asked about each time. A link can't pick one of our screens or an app's private parts. |
 | A sync code sent as a link | Asked about, with the address it would share through. |
-| Secrets at rest | Under a key that stays in Android's keystore. Android's cloud backup is off. |
-| Private tabs | A separate profile, kept out of screenshots, and deleted when the last one closes. |
+| Secrets at rest | Under a key that stays in Android's keystore, or in the keychain of that one iPhone or iPad. Android's cloud backup is off. |
+| Private tabs | A separate profile, deleted when the last one closes. Kept out of screenshots on Android, and out of the app switcher on both. |
 
-It relies on Android's own page engine, which Google updates through the Play Store. Where that engine is too old, the app says so and doesn't open pages. Android tells sites which app follows a link, and engines without a switch for that still do.
+On iPhones and iPads WebKit is updated with the system. On Android the app relies on the system's own page engine, which Google updates through the Play Store. Where that engine is too old, the app says so and doesn't open pages. Android tells sites which app follows a link, and engines without a switch for that still do.
 
 ## The supply chain
 

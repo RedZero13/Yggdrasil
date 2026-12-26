@@ -62,6 +62,8 @@ Needs Node 22 or later. Set `YGG_PROFILE=/some/folder` to use a separate profile
 
 **On Android.** The same worlds, blocking, reading view and sync in an app of its own, in `android/`.
 
+**On iPad and iPhone.** The same again in `ios/`, with tabs along the top where there's room and shortcuts for a keyboard. Apple has every browser there use its own page engine, WebKit, so that one isn't Chromium.
+
 **Extensions.** Add them from the Chrome Web Store: open an extension's page and choose Add to Yggdrasil in the address bar. Yggdrasil checks the package's signature and tells you what the extension can do before any of it runs. Extensions never run in private windows.
 
 **Protected video.** Off by default, because it needs Widevine, a closed-source module from Google. Yggdrasil offers to turn it on when a site asks for it. Yggdrasil comes in two editions with the same code and the same profile: one plays protected video, the other gets Chromium's security fixes sooner. Settings, Updates switches between them.
@@ -118,9 +120,10 @@ Only when you ask, or turn it on:
 - **Importing passwords on Windows:** Chromium browsers there don't let other apps read them, so use their CSV export.
 - **Notifications** arrive while Yggdrasil is running. On Windows and Linux, turn on “Keep listening after the last window closes” to keep it in the tray. Sites that don't use push messages can be kept running instead, which uses some memory. A network that only lets traffic out through a proxy blocks them.
 - **On Android** there are no extensions and no translation on the phone itself, and rules that go by what an element says (`:has-text`) are ignored. The scripts that take ads out of video players run there too.
+- **On iPad and iPhone** WebKit does the blocking, from the same lists. It doesn't say how much it blocked, and rules that go by what an element says are ignored. There are no extensions and no translation there. Being the default browser, passkeys on sites and sites that work offline need Apple's leave for browsers, which needs a developer account. An app installed without one runs for seven days, until it's installed again.
 - **Sharing in calls:** sound can be shared from a tab, and on Windows from a whole screen. On Macs with macOS 15 or later the system's own picker is used, which doesn't offer single tabs.
-- **Devices:** a site can use the USB, Bluetooth, serial or HID device you pick, until you quit. A Bluetooth device that needs a code has to be paired in your system's settings first. Not on Android.
-- **Languages:** the interface is in English, Spanish and Hindi, on computers and on Android. The Spanish and Hindi haven't been read over by a native speaker yet. Any apps added by a suite are in English. Times such as “friday 4pm” are typed in English.
+- **Devices:** a site can use the USB, Bluetooth, serial or HID device you pick, until you quit. A Bluetooth device that needs a code has to be paired in your system's settings first. Not on phones and tablets.
+- **Languages:** the interface is in English, Spanish and Hindi, on every device. The Spanish and Hindi haven't been read over by a native speaker yet. Any apps added by a suite are in English. Times such as “friday 4pm” are typed in English.
 - **Filters:** HTML filtering rules (`##^`) are ignored.
 
 How accessible it is, and what is still missing, is in [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md). How it is kept safe, and how to report a problem, is in [docs/SECURITY.md](docs/SECURITY.md) and [SECURITY.md](SECURITY.md).

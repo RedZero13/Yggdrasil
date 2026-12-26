@@ -26,6 +26,6 @@ Sync works without one: the shared file lives where a person chooses, sealed wit
 In order of value:
 
 1. Signed and notarised Mac builds, then signed Windows builds. Without them, Macs refuse automatic updates.
-2. An iPhone app. Apple requires its own page engine there, so it would be the Android interface over that.
+2. The iPad and iPhone app in TestFlight, and Apple's leave to be the default browser there. Both need a developer account.
 3. More languages, and native speakers to read over the Spanish and Hindi.
 4. Real televisions, phones and Macs: casting, AirPlay and phone passkeys are tested against stand-ins so far.
