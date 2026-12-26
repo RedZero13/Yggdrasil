@@ -19,11 +19,11 @@ const server = http.createServer((req, res) => {
 });
 
 /** @param kept what the app remembers from last time, by file name  @param answers replies to things the interface asks for */
-export async function phone({ kept = {}, boot = {}, answers = {}, dark = false, args = [], width = 412, height = 892, scale = 1 } = {}) {
+export async function phone({ kept = {}, boot = {}, answers = {}, dark = false, args = [], width = 412, height = 892, scale = 1, locale = 'en-US' } = {}) {
   if (!server.listening) await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
   server.unref();
   const browser = await chromium.launch({ ...(fs.existsSync(CHROMIUM) ? { executablePath: CHROMIUM } : { channel: 'chrome' }), args });
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: true, isMobile: true, permissions: ['camera'] });
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: true, isMobile: true, locale, permissions: ['camera'] });
   const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const problems = []; const told = [];

@@ -1,0 +1,5 @@
+<resources>
+    <string name="old_title">El motor de páginas de tu teléfono necesita una actualización</string>
+    <string name="old_text">Yggdrasil muestra las páginas con Android System WebView, y la versión de este teléfono es demasiado antigua para ser segura. Actualízala en Play Store y vuelve a abrir Yggdrasil.</string>
+    <string name="old_button">Abrir Play Store</string>
+</resources>

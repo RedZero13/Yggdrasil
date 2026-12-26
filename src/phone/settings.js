@@ -26,7 +26,7 @@ function control(key, { label, help } = {}) {
 }
 
 const SECTIONS = {
-  look: ['Appearance', 'palette', () => [control('look.theme'), control('look.hue', { help: 'Tints the whole app.' }), control('look.tint'), control('look.frame', { help: 'The bar around the page, when the theme is light.' }), control('look.font'), control('look.contrast'), control('look.still'),
+  look: ['Appearance', 'palette', () => [control('look.language', { help: 'Yggdrasil’s own menus and screens. Sites and the apps that come with it stay as they are.' }), control('look.theme'), control('look.hue', { help: 'Tints the whole app.' }), control('look.tint'), control('look.frame', { help: 'The bar around the page, when the theme is light.' }), control('look.font'), control('look.contrast'), control('look.still'),
     zoom(), control('darken', { label: 'Dark pages', help: 'When the phone is dark, darkens sites that have no dark look of their own.' })]],
   search: ['Search', 'search', () => [control('search.engine')]],
   shields: ['Shields', 'shield', () => [control('shields.enabled'), control('shields.ads'), control('shields.trackers'), control('shields.annoyances'), control('ai.show', { label: 'Show AI answers', help: 'Off hides AI answers and chat buttons on search engines and other sites.' }), control('shields.https'), control('shields.params'),
@@ -42,7 +42,7 @@ function zoom() {
 }
 function offList() {
   const box = h('div');
-  const draw = () => box.replaceChildren(...(sites.data.off.length ? [h('h2', 'Shields are off on'), ...sites.data.off.map((s) => h('div.setting', h('span.label', s), h('button.act', { 'aria-label': `Turn Shields back on for ${s}`, onclick: () => { sites.data.off = sites.data.off.filter((x) => x !== s); sites.save(); settings.set('shields.enabled', settings.get('shields.enabled')); draw(); } }, 'Turn on')))] : []));
+  const draw = () => box.replaceChildren(...(sites.data.off.length ? [h('h2', 'Shields are off on'), ...sites.data.off.map((s) => h('div.setting', h('span.label', { translate: 'no' }, s), h('button.act', { 'aria-label': `Turn Shields back on for ${s}`, onclick: () => { sites.data.off = sites.data.off.filter((x) => x !== s); sites.save(); settings.set('shields.enabled', settings.get('shields.enabled')); draw(); } }, 'Turn on')))] : []));
   draw();
   return box;
 }
@@ -59,7 +59,7 @@ function clearing() {
     } }, 'Clear')));
 }
 function about() {
-  return [h('div.about', h('img', { src: '/ui/mark.svg', alt: '', width: 72, height: 72 }), h('div', h('p.name', NAME), h('p.tagline', TAGLINE))),
+  return [h('div.about', h('img', { src: '/ui/mark.svg', alt: '', width: 72, height: 72 }), h('div', h('p.name', NAME), h('p.tagline', { translate: 'no' }, TAGLINE))),
     h('dl', h('dt', 'Version'), h('dd', boot.version), h('dt', 'Page engine'), h('dd', `Chromium ${boot.engine}, updated by your phone`), h('dt', 'Licence'), h('dd', 'Mozilla Public License 2.0'), h('dt', 'Made by'), h('dd', MAKER)),
     boot.isDefault ? '' : h('div.actions', h('button', { onclick: () => tell('default') }, 'Make it my default browser'))];
 }

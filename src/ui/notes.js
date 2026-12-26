@@ -1,10 +1,11 @@
 import { h, icon, iconButton, count } from './dom.js';
 import { app, call } from './state.js';
 import { dayOf, KEEP_DAYS, sayDay, words } from '/shared/notes.js';
+import { locale } from '/shared/language.js';
 
 const VIEWS = { note: ['Notes', 'file-text'], memo: ['Memos', 'key-round'], journal: ['Journal', 'calendar'], gone: ['Deleted', 'trash-2'] };
 const PROBLEM = { short: 'Use at least 8 characters.', wrong: 'That isn’t the current password.', keychain: 'This computer has no system keychain, so a password is needed.' };
-const time = (t) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const time = (t) => new Date(t).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 const secret = (label) => { const id = `np-${label.replace(/\W+/g, '')}`; const input = h('input', { type: 'password', id, required: true, autocomplete: 'off', spellcheck: 'false' }); return [input, h('div.field', h('label', { for: id }, label), input)]; };
 
@@ -37,7 +38,7 @@ function calendar({ month, day, kept, onpick, onmonth }) {
   const [y, m] = month.split('-').map(Number);
   const today = dayOf();
   const first = new Date(y, m - 1, 1, 12);
-  const starts = new Intl.Locale(navigator.language).getWeekInfo?.().firstDay ?? 1; // 1 is Monday, 7 is Sunday.
+  const starts = new Intl.Locale(locale() ?? navigator.language).getWeekInfo?.().firstDay ?? 1; // 1 is Monday, 7 is Sunday.
   const gap = (first.getDay() + 7 - (starts % 7)) % 7;
   const days = Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
   const turn = (by) => { const d = new Date(y, m - 1 + by, 1, 12); onmonth(dayOf(d.getTime()).slice(0, 7)); };
@@ -54,9 +55,9 @@ function calendar({ month, day, kept, onpick, onmonth }) {
     if (!to) return;
     e.preventDefault();
     e.target.tabIndex = -1; to.tabIndex = 0; to.focus();
-  } }, h('thead', h('tr', names.map((d) => h('th', { scope: 'col', 'aria-label': d.toLocaleDateString(undefined, { weekday: 'long' }) }, d.toLocaleDateString(undefined, { weekday: 'narrow' }))))),
+  } }, h('thead', h('tr', names.map((d) => h('th', { scope: 'col', 'aria-label': d.toLocaleDateString(locale(), { weekday: 'long' }) }, d.toLocaleDateString(locale(), { weekday: 'narrow' }))))),
   h('tbody', Array.from({ length: Math.ceil(cells.length / 7) }, (_, i) => h('tr', cells.slice(i * 7, i * 7 + 7)))));
-  return h('div.month', h('div.monthhead', h('h3', { id, 'aria-live': 'polite' }, first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })), iconButton('chevron-left', 'Earlier month', () => turn(-1)), iconButton('chevron-right', 'Later month', () => turn(1), { disabled: month >= today.slice(0, 7) })), table);
+  return h('div.month', h('div.monthhead', h('h3', { id, 'aria-live': 'polite' }, first.toLocaleDateString(locale(), { month: 'long', year: 'numeric' })), iconButton('chevron-left', 'Earlier month', () => turn(-1)), iconButton('chevron-right', 'Later month', () => turn(1), { disabled: month >= today.slice(0, 7) })), table);
 }
 
 export function notesPage() {

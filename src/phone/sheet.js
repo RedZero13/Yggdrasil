@@ -1,6 +1,8 @@
 import { h, icon, iconButton } from '/ui/dom.js';
 import { tell } from './native.js';
 
+/** For words that people or sites wrote. */
+export const OWN = { translate: 'no' };
 const open = [];
 let ids = 0;
 let docked = false;
@@ -11,13 +13,14 @@ export function dock(on) { docked = on; front(); }
 /**
  * Opens a panel from the bottom of the screen. The back gesture, a tap outside and the button all close it.
  * @param fill call it with the panel's body to draw what's inside, again whenever it changes
+ * @param options.theirs the title is a site's or a person's own words, so it's never translated
  * @returns { el, close, draw }
  */
-export function sheet(title, fill, { full = false, tools = [], quiet = false, onclose } = {}) {
+export function sheet(title, fill, { full = false, tools = [], quiet = false, theirs = false, onclose } = {}) {
   const id = `sheet-${++ids}`;
   const body = h('div.body');
   const el = h(`dialog.sheet${full ? '.full' : ''}`, { closedby: 'any', 'aria-labelledby': id },
-    h('header', h(`h1${quiet ? '.sr' : ''}`, { id }, title), h('div.tools', tools), iconButton('x', 'Close', () => el.close())), body);
+    h('header', h(`h1${quiet ? '.sr' : ''}`, { id, ...(theirs && OWN) }, title), h('div.tools', tools), iconButton('x', 'Close', () => el.close())), body);
   const me = { el, body, close: () => el.close(), draw: () => fill(body, me) };
   el.onclose = () => { open.splice(open.indexOf(me), 1); const box = el.querySelector('#toasts'); if (box) document.getElementById('bar').prepend(box); el.remove(); front(); onclose?.(el.returnValue); };
   // A tap on the shade lands on the dialog itself, for engines without closedby.
@@ -35,13 +38,13 @@ export const closeAll = () => { for (const x of open) x.el.close('back'); }; // 
 export const redraw = () => { for (const s of open) if (s.live) s.draw(); };
 
 /** A question with a few answers. Closing it is the same as the first, safe one. */
-export const question = (title, text, answers) => new Promise((done) => {
+export const question = (title, text, answers, { theirs } = {}) => new Promise((done) => {
   const s = sheet(title, (body) => {
     body.replaceChildren(text ? h('p', text) : '', h('div.answers', answers.map(([value, label, kind], i) => h(`button${kind ? `.${kind}` : ''}`, { autofocus: i === 0, onclick: () => s.el.close(value) }, label))));
-  }, { onclose: (value) => done(value && value !== 'back' ? value : answers[0][0]) });
+  }, { theirs, onclose: (value) => done(value && value !== 'back' ? value : answers[0][0]) });
 });
 
-export const row = (name, title, onclick, { sub, end, ...props } = {}) => h('button.item', { onclick, ...props }, typeof name === 'string' ? icon(name, 20) : name, h('span.words', h('span.title', title), sub && h('span.sub', sub)), end ?? '');
+export const row = (name, title, onclick, { sub, end, theirs, ...props } = {}) => h('button.item', { onclick, ...props }, typeof name === 'string' ? icon(name, 20) : name, h('span.words', h('span.title', theirs ? OWN : {}, title), sub && h('span.sub', sub)), end ?? '');
 
 let timer = 0;
 /** A short message, with something to do about it if that makes sense. It sits above the bar, or in the open panel. */

@@ -1,13 +1,15 @@
 import { h, iconButton, icon, count } from '/ui/dom.js';
 import { dayOf, find, KEEP_DAYS, sayDay, summary, words } from '/shared/notes.js';
+import { say } from '/ui/language.js';
 import { ask, tell } from './native.js';
 import { notes, onAway, own, setOwn } from './state.js';
 import { question, row, sheet, toast } from './sheet.js';
+import { locale } from '/shared/language.js';
 
 let allowed = false;
 let asking = false; // The phone's own question also covers the app for a moment.
 const saves = new Set();
-const confirm = async () => { asking = true; try { return await ask('confirm'); } finally { asking = false; } };
+const confirm = async () => { asking = true; try { return await ask('confirm', { title: say('Notes'), text: say('Unlock your notes, memos and journal') }); } finally { asking = false; } };
 // Out of sight is locked again, and nothing of it stays on the screen.
 onAway(() => {
   for (const save of saves) save();
@@ -48,8 +50,8 @@ export async function openNotes(view = 'note') {
     const mine = find(notes.items.filter((n) => (view === 'gone' ? n.gone : !n.gone && n.kind === view)), query).map(summary);
     const none = { note: 'Write a note and it’s kept on this phone, locked.', memo: 'Short things to look up: a door code, a member number. Each stays covered until you ask for it.', journal: 'Days you write about are listed here.', gone: `What you delete stays here for ${KEEP_DAYS} days.` }[view];
     all.replaceChildren(...mine.map((n) => (view === 'memo' ? covered(n, after) : view === 'gone'
-      ? h('div.row', row('trash-2', n.title, async () => { const said = await question(n.title, 'It was deleted.', [['no', 'Leave it'], ['back-again', 'Bring it back'], ['yes', 'Delete for good', 'danger']]); if (said === 'yes') notes.erase(n.id); else if (said === 'back-again') notes.set(n.id, (x) => { delete x.gone; }); after(); }, { sub: `Deleted ${new Date(n.gone).toLocaleDateString()}` }))
-      : row(n.pin ? 'pin' : n.day ? 'calendar' : 'file-text', n.title, () => { if (n.day) day(n.day, after); else write(notes.items.find((x) => x.id === n.id), after); }, { sub: n.start }))),
+      ? h('div.row', row('trash-2', n.title, async () => { const said = await question(n.title, 'It was deleted.', [['no', 'Leave it'], ['back-again', 'Bring it back'], ['yes', 'Delete for good', 'danger']], { theirs: true }); if (said === 'yes') notes.erase(n.id); else if (said === 'back-again') notes.set(n.id, (x) => { delete x.gone; }); after(); }, { sub: `Deleted ${new Date(n.gone).toLocaleDateString(locale())}`, theirs: true }))
+      : row(n.pin ? 'pin' : n.day ? 'calendar' : 'file-text', n.title, () => { if (n.day) day(n.day, after); else write(notes.items.find((x) => x.id === n.id), after); }, { sub: h('span', { translate: 'no' }, n.start), theirs: true }))),
     mine.length ? '' : h('p.empty', query ? `Nothing matches “${query}”.` : none));
   }
   secret('Notes', (body) => {
@@ -82,14 +84,14 @@ function write(n, then) {
 }
 
 function covered(n, then) {
-  const value = h('p.value', { hidden: true });
+  const value = h('p.value', { hidden: true, translate: 'no' });
   const show = iconButton('eye', `Show ${n.title}`, () => {
     value.textContent = value.hidden ? notes.items.find((x) => x.id === n.id).text : '';
     value.hidden = !value.hidden;
     show.replaceChildren(icon(value.hidden ? 'eye' : 'eye-off'));
     show.setAttribute('aria-label', `${value.hidden ? 'Show' : 'Hide'} ${n.title}`);
   });
-  return h('div', h('div.row', row('key-round', n.title, () => memo(notes.items.find((x) => x.id === n.id), then), { sub: '••••••' }),
+  return h('div', h('div.row', row('key-round', n.title, () => memo(notes.items.find((x) => x.id === n.id), then), { sub: '••••••', theirs: true }),
     iconButton('copy', `Copy ${n.title}`, () => { tell('copy', { text: notes.items.find((x) => x.id === n.id).text, secret: true }); toast('Copied.'); }), show), value);
 }
 

@@ -3,14 +3,15 @@ import { app, call } from './state.js';
 import { drawPasswords } from './passwords.js';
 import { drawForms } from './forms.js';
 import { drawDevices } from './sync.js';
+import { locale } from '/shared/language.js';
 
 const VIEWS = { history: 'History', bookmarks: 'Bookmarks', later: 'Saved for later', downloads: 'Downloads', passwords: 'Passwords', forms: 'Addresses and cards', webapps: 'Web apps', devices: 'Other devices' };
-const time = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const time = (t) => new Date(t).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 const day = (t) => {
   const d = new Date(t).toDateString();
   if (d === new Date().toDateString()) return 'Today';
   if (d === new Date(Date.now() - 86_400_000).toDateString()) return 'Yesterday';
-  return new Date(t).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  return new Date(t).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
 };
 const open = (url) => (e) => call('go', url, !(e.shiftKey));
 const row = (x, meta, ...tools) => h('div.row', h('button.link', { onclick: open(x.url), title: x.url }, favicon(x.icon, x.url), h('span.title', { translate: 'no' }, x.title || x.url), h('span.sub', hostname(x.url))), meta && h('span.num', meta), tools);

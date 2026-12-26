@@ -1,5 +1,6 @@
 // Notes, memos and the journal, the same on computers and phones. Each adds how they're locked away.
 import { joinTexts } from './sync.js';
+import { locale } from './language.js';
 
 /** A memo is something short to look up, such as a door code. It stays covered until it's asked for. */
 export const KINDS = ['note', 'memo', 'journal'];
@@ -17,7 +18,7 @@ export function dayOf(t = Date.now()) {
   const d = new Date(t);
   return `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
-export const sayDay = (day, options = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, options);
+export const sayDay = (day, options = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) => new Date(`${day}T12:00:00`).toLocaleDateString(locale(), options);
 
 /** Something trustworthy from something typed, or from another device. Null if it's nothing we keep. */
 export function tidy(raw, now = Date.now()) {

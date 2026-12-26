@@ -146,7 +146,7 @@ class MainActivity : Activity() {
                 "save" -> { keep.save(m.getString("name"), m.getString("text")); done() }
                 "lock" -> done(keep.lock(m.getString("text")))
                 "unlock" -> done(keep.unlock(m.getString("text")))
-                "confirm" -> confirm { done(it) }
+                "confirm" -> confirm(m.optString("title"), m.optString("text")) { done(it) }
                 "secret" -> { secret = m.getBoolean("on"); private(shown?.isPrivate == true) }
                 "http" -> thread { try { done(http(m)) } catch (err: Exception) { sorry(err.message ?: "failed") } }
                 "wishes" -> { wish(m); done() }
@@ -370,9 +370,9 @@ class MainActivity : Activity() {
     private var secret = false
     private var confirming: ((Boolean) -> Unit)? = null
     /** Asks for the phone's own screen lock: a fingerprint, a face, or the code. A phone without one has nothing to ask for. */
-    private fun confirm(then: (Boolean) -> Unit) {
+    private fun confirm(title: String, text: String, then: (Boolean) -> Unit) {
         @Suppress("DEPRECATION") // The replacement hides the code behind a fingerprint, and differs between versions of Android.
-        val asks = getSystemService(android.app.KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Notes", "Unlock your notes, memos and journal") ?: return then(true)
+        val asks = getSystemService(android.app.KeyguardManager::class.java).createConfirmDeviceCredentialIntent(title, text) ?: return then(true)
         confirming?.invoke(false); confirming = then
         @Suppress("DEPRECATION") startActivityForResult(asks, CONFIRM)
     }

@@ -4,12 +4,13 @@ import { calculate } from '/shared/calc.js';
 import { parseWhen, sayWhen } from '/shared/when.js';
 import { ask, tell } from './native.js';
 import { boot, history, iconFor, isMarked, isOurs, keep, mark, nameOf, putOff, resolve, saved, setShields, settings, shieldsOff, suite, sync } from './state.js';
-import { question, row, sheet, toast } from './sheet.js';
+import { OWN, question, row, sheet, toast } from './sheet.js';
 import { addressOf, close, closeMany, current, go, isReading, newTab, read, show, tabs } from './tabs.js';
+import { locale } from '/shared/language.js';
 
 export const ago = (t) => { const m = Math.round((Date.now() - t) / 60_000); return m < 1 ? 'just now' : m < 60 ? `${count(m, 'minute')} ago` : m < 1440 ? `${count(Math.round(m / 60), 'hour')} ago` : `${count(Math.round(m / 1440), 'day')} ago`; };
 const bare = (url) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
-const place = (x, onclick, end) => h('div.row', row(favicon(iconFor(x.url), x.url, 20), x.title || bare(x.url), onclick ?? (() => go(x.url)), { sub: x.sub ?? bare(x.url) }), end);
+const place = (x, onclick, end) => h('div.row', row(favicon(iconFor(x.url), x.url, 20), x.title || bare(x.url), onclick ?? (() => go(x.url)), { sub: x.sub ?? bare(x.url), theirs: true }), end);
 
 // ── Typing an address ──
 
@@ -23,11 +24,11 @@ function suggestions(text) {
   const sum = calculate(text);
   if (sum !== null) out.push(['calculator', String(sum), 'Tap to copy', () => { tell('copy', { text: String(sum) }); toast('Copied.'); }]);
   const to = resolve(text);
-  if (to) out.push(to.type === 'url' ? ['globe', bare(to.url), 'Open', () => go(to.url)] : ['search', to.query, `Search with ${to.engine.name}`, () => go(to.url)]);
+  if (to) out.push(to.type === 'url' ? ['globe', bare(to.url), 'Open', () => go(to.url), true] : ['search', to.query, `Search with ${to.engine.name}`, () => go(to.url), true]);
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (x) => words.every((w) => `${x.title} ${x.url}`.toLowerCase().includes(w));
   const seen = new Set([to?.url]);
-  const add = (list, then, note) => { for (const x of list) { if (seen.has(x.url) || out.length > 9) continue; seen.add(x.url); out.push([favicon(iconFor(x.url), x.url, 20), x.title || bare(x.url), note ?? bare(x.url), () => then(x)]); } };
+  const add = (list, then, note) => { for (const x of list) { if (seen.has(x.url) || out.length > 9) continue; seen.add(x.url); out.push([favicon(iconFor(x.url), x.url, 20), x.title || bare(x.url), note ?? bare(x.url), () => then(x), true]); } };
   add(tabs.list.filter((t) => t.url && t.id !== tabs.current && !!t.private === !!current().private && fits(t)).slice(0, 2), (t) => show(t.id), 'Switch to tab');
   add(saved.data.bookmarks.filter(fits).slice(0, 4), (x) => go(x.url));
   if (!current().private) add(history.search(text, 8), (x) => go(x.url));
@@ -45,7 +46,7 @@ export function openAddress(text = isOurs(addressOf(current())) ? '' : addressOf
     const typed = input.value.trim();
     const rows = adding ? [] : typed && input.value !== text ? suggestions(typed) : [];
     first = rows[0]?.[3];
-    list.replaceChildren(...rows.map(([i, title, sub, then]) => h('li', row(i, title, () => { s.close(); then(); }, { sub }))));
+    list.replaceChildren(...rows.map(([i, title, sub, then, theirs]) => h('li', row(i, title, () => { s.close(); then(); }, { sub, theirs }))));
     said.textContent = rows.length ? count(rows.length, 'suggestion') : '';
     here.hidden = adding || !!(typed && input.value !== text);
     clear.hidden = !input.value;
@@ -112,7 +113,7 @@ export function openTabs(view = current().private ? 'private' : 'open') {
       h('ul.tabs', list.map((t) => {
         const name = t.url ? t.title || bare(addressOf(t)) : 'Home';
         return h('li.row', { 'aria-current': t.id === tabs.current ? 'true' : null },
-          row(t.url ? favicon(t.private ? null : iconFor(addressOf(t)), addressOf(t), 20) : 'house', name, () => { s.close(); show(t.id); }, { sub: t.url ? nameOf(addressOf(t)) : '' }),
+          row(t.url ? favicon(t.private ? null : iconFor(addressOf(t)), addressOf(t), 20) : 'house', name, () => { s.close(); show(t.id); }, { sub: t.url ? nameOf(addressOf(t)) : '', theirs: !!t.url }),
           iconButton('x', `Close ${name}`, () => { close(t.id); s.draw(); body.querySelector('.tabs button')?.focus(); }));
       })),
       list.length ? '' : h('p.empty', 'No private tabs are open. What you do in one is forgotten when you close them all.'),
@@ -144,13 +145,13 @@ export function openLibrary(view = 'bookmarks') {
     if (view === 'history') {
       let day = '';
       const all = history.recent(query, 200);
-      list.replaceChildren(...all.flatMap((x) => { const d = new Date(x.at).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }); const head = d === day ? [] : [h('h2', d)]; day = d; return [...head, place(x, null, bin(`Forget ${x.title || x.url}`, () => { history.remove(x.url); sync.soon(); }))]; }),
+      list.replaceChildren(...all.flatMap((x) => { const d = new Date(x.at).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }); const head = d === day ? [] : [h('h2', d)]; day = d; return [...head, place(x, null, bin(`Forget ${x.title || x.url}`, () => { history.remove(x.url); sync.soon(); }))]; }),
         all.length ? '' : h('p.empty', query ? `Nothing matches “${query}”.` : 'Pages you visit appear here. They stay on this phone unless you choose to sync them.'));
       return;
     }
     const all = saved.data[view].filter(fits);
     const folders = [...new Set(all.map((b) => b.folder ?? ''))].sort();
-    list.replaceChildren(...folders.flatMap((f) => [f && h('h2', f), ...all.filter((b) => (b.folder ?? '') === f).map((x) => place(x, null, bin(`Delete ${x.title}`, () => { saved.data[view] = saved.data[view].filter((y) => y !== x); keep(); toast('Deleted.', 'Undo', () => { saved.data[view].unshift(x); keep(); rows(); }); })))]).filter(Boolean),
+    list.replaceChildren(...folders.flatMap((f) => [f && h('h2', OWN, f), ...all.filter((b) => (b.folder ?? '') === f).map((x) => place(x, null, bin(`Delete ${x.title}`, () => { saved.data[view] = saved.data[view].filter((y) => y !== x); keep(); toast('Deleted.', 'Undo', () => { saved.data[view].unshift(x); keep(); rows(); }); })))]).filter(Boolean),
       all.length ? '' : h('p.empty', query ? `Nothing matches “${query}”.` : view === 'later' ? 'Pages you save to read later wait here.' : 'Bookmark a page from the menu and it appears here, and on your computers if you use Sync.'));
   };
   sheet('Library', (body) => { body.replaceChildren(pick, search, list); rows(); }, { full: true });
@@ -174,7 +175,7 @@ export function openSite() {
         if (await question(`Sign out of ${siteOf(url)}?`, 'This deletes the cookies and data it keeps on this phone.', [['no', 'Cancel'], ['yes', 'Delete', 'danger']]) !== 'yes') return;
         await ask('forget', { site: url }); s.close(); tell('reload', { id: t.id }); toast('Cookies and data deleted.');
       } }, 'Delete cookies and data')));
-  });
+  }, { theirs: true });
 }
 
 /** A press held on a link or picture. */
@@ -188,7 +189,7 @@ export function openHeld({ link, image, text }) {
       row('send', 'Share link', act(() => tell('share', { text: link }))),
       row('clock', 'Save link for later', act(() => { putOff(link, text || bare(link)); toast('Saved for later.'); })),
     ] : '', image ? [row('image', 'Open picture', act(() => go(image, { fresh: true }))), row('download', 'Save picture', act(() => tell('fetchFile', { id: current().id, url: image })))] : ''));
-  });
+  }, { theirs: true });
 }
 
 export const signIn = (host, realm) => new Promise((done) => {

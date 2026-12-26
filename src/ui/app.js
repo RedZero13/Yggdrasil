@@ -16,7 +16,7 @@ import { readingRow } from './reading.js';
 import { outline } from '/shared/branches.js';
 import { BAR_BUTTONS } from '/shared/settings.js';
 import { speak } from './language.js';
-import { pickLanguage } from '/shared/language.js';
+import { datesIn, pickLanguage } from '/shared/language.js';
 import { isHere } from '/shared/here.js';
 import { laterTimes, sayWhen } from '/shared/when.js';
 
@@ -802,7 +802,8 @@ on('section', (id) => setTimeout(() => { for (const [k, p] of mounted) if (/:(se
 on('notes', () => { for (const [k, p] of mounted) if (k.endsWith(':notes')) p.notes(); });
 
 Object.assign(app, await call('boot'));
-await speak(pickLanguage(app.settings['look.language'], [app.language]));
+datesIn(app.settings['look.language'], navigator.languages);
+await speak(pickLanguage(app.settings['look.language'], [app.language]), (lang) => call('words', lang));
 if (app.suite) { // See docs/ARCHITECTURE.md.
   const { join } = await import('/suite/ui/index.js');
   join({ PAGES, TAB_GLYPH, home: homeParts, menu: MAIN, foot: side.querySelector('.foot-tools'), glyphs: GLYPH, clearers });

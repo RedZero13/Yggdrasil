@@ -1,6 +1,7 @@
 import { h, icon, iconButton, favicon, hostname, count } from './dom.js';
 import { app, call } from './state.js';
 import { prettyKey } from '/shared/keys.js';
+import { locale } from '/shared/language.js';
 
 export const EVERY = [[15, 'Every 15 minutes'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Once a day']];
 export const WHEN = [['any', 'Anything changes'], ['drop', 'A price goes down'], ['appears', 'Some words appear'], ['gone', 'Some words go away']];
@@ -11,7 +12,7 @@ export const ago = (t) => {
   if (m < 1) return 'Just now';
   if (m < 60) return `${m} min ago`;
   if (m < 1440) return `${Math.round(m / 60)} h ago`;
-  return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return new Date(t).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
 };
 export const pick = (options, value, label, onpick) => h('select', { 'aria-label': label, onchange() { onpick(options[this.selectedIndex][0]); } }, options.map(([v, t]) => h('option', { selected: v === value }, t)));
 

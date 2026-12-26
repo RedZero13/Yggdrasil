@@ -25,4 +25,4 @@ We work towards [WCAG 2.2](https://www.w3.org/TR/WCAG22/) level AA. Nobody outsi
 
 - No pass with VoiceOver, NVDA, Orca or TalkBack.
 - Websites are as accessible as their makers left them.
-- The interface is in English, Spanish and Hindi. The Android app is only in English.
+- The interface is in English, Spanish and Hindi only.

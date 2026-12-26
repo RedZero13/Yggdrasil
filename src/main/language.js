@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { INTERFACE, pickLanguage, translator } from '../shared/language.js';
+import { INTERFACE, datesIn, pickLanguage, translator } from '../shared/language.js';
 
 /** What a language says, or nothing for English, one that isn't there or one that can't be read. */
 export function wordsOf(lang) {
@@ -12,6 +12,7 @@ export function wordsOf(lang) {
 /** What the system draws for us: menus, notifications and questions. */
 export let say = (text) => text;
 export function setLanguage(setting) {
+  datesIn(setting, app.getPreferredSystemLanguages());
   const words = wordsOf(pickLanguage(setting, app.getPreferredSystemLanguages()));
   say = words ? translator(words) : (text) => text;
 }

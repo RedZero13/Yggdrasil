@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { after, before, test } from 'node:test';
-import { INTERFACE, pickLanguage, translator } from '../src/shared/language.js';
+import { INTERFACE, datesIn, pickLanguage, translator } from '../src/shared/language.js';
+import { sayWhen } from '../src/shared/when.js';
 import { launch, serve, until } from './harness.js';
 
 const words = (l) => JSON.parse(fs.readFileSync(new URL(`../src/shared/lang/${l}.json`, import.meta.url)));
@@ -23,6 +24,9 @@ test('what goes in is put in its place, and what isn’t known is left alone', (
   assert.equal(pickLanguage('system', ['fr-FR', 'es-MX', 'en']), 'es');
   assert.equal(pickLanguage('system', ['de']), 'en');
   assert.equal(pickLanguage('hi', ['es']), 'hi');
+  assert.deepEqual([say('A tale of two cities'), say('Part 1 of 2')], ['A tale of two cities', 'Part 1 of 2'], 'half a sentence is never translated');
+  const soon = (setting, system) => { datesIn(setting, system); return sayWhen(new Date(2026, 0, 8, 15), new Date(2026, 0, 5)); };
+  assert.deepEqual([soon('es', ['en-GB']), soon('system', ['es-MX']), soon('system', ['en-US']), soon('en', ['es'])], ['jueves 15:00', 'jueves 15:00', 'Thursday 15:00', 'Thursday 15:00']);
 });
 
 let k; let net;

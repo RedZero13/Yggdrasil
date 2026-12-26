@@ -58,7 +58,7 @@ function running(body) {
     h('div.setting', h('span', h('span.label', busy ? 'Syncing…' : last ? `Synced ${ago(last)}` : 'Not synced yet'), h('span.help', `Kept at ${host}`), h('span.problem', { role: 'status' }, problem)), h('button.act', { id: 'sync-now', onclick: () => sync.now() }, 'Sync now')),
     h('div.setting', h('label.label', { for: 'sync-name' }, 'This phone’s name'), h('input', { id: 'sync-name', type: 'text', value: name, maxlength: 60, onchange() { sync.store.data.name = this.value.trim(); sync.store.save(); sync.soon(500); } })),
     h('h2', 'Other devices'),
-    ...others.map((d) => h('div.row', h('span.item', icon(d.kind === 'phone' ? 'smartphone' : 'monitor', 20), h('span.words', h('span.title', d.name), h('span.sub', ago(d.at)))), iconButton('x', `Remove ${d.name} from the list`, () => sync.forget(d.id).catch(() => toast('That didn’t work. Try again when you’re online.'))))),
+    ...others.map((d) => h('div.row', h('span.item', icon(d.kind === 'phone' ? 'smartphone' : 'monitor', 20), h('span.words', h('span.title', { translate: 'no' }, d.name), h('span.sub', ago(d.at)))), iconButton('x', `Remove ${d.name} from the list`, () => sync.forget(d.id).catch(() => toast('That didn’t work. Try again when you’re online.'))))),
     others.length ? '' : h('p.empty', 'None yet.'),
     h('h2', 'What to sync'),
     ...KINDS.map(([k, label]) => h('label.setting', h('span.label', { id: `k-${k}` }, label), h('input.switch', { id: `ks-${k}`, type: 'checkbox', role: 'switch', 'aria-labelledby': `k-${k}`, checked: settings.get(`sync.${k}`), onchange(e) { settings.set(`sync.${k}`, e.target.checked); } }))),

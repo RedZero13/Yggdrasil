@@ -13,6 +13,9 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "world.terratalesmedia.yggdrasil"
+        // A second build can sit beside the first: -PidSuffix=.trial -PappName="Yggdrasil Trial"
+        applicationIdSuffix = findProperty("idSuffix") as String?
+        resValue("string", "name", findProperty("appName") as String? ?: "Yggdrasil")
         minSdk = 30
         targetSdk = 36
         versionName = Regex("\"version\": \"([^\"]+)\"").find(File(root, "package.json").readText())!!.groupValues[1]
@@ -29,7 +32,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; resValues = true }
     androidResources { noCompress += listOf("woff2", "webp") }
     lint { warningsAsErrors = false; abortOnError = true }
     testOptions { unitTests.all { it.systemProperty("root", root.path) } }
@@ -47,7 +50,7 @@ dependencies {
 val web = tasks.register<Sync>("web") {
     into(layout.buildDirectory.dir("web"))
     into("web") {
-        from("$root/src") { include("phone/**", "shared/**", "ui/dom.js", "ui/icons.js", "ui/tree.js", "ui/tokens.css", "ui/mark.svg", "ui/fonts/*"); filesMatching("shared/url.js") { filter { line -> line.replace("'tldts'", "'/lib/tldts.js'") } } }
+        from("$root/src") { include("phone/**", "shared/**", "ui/dom.js", "ui/icons.js", "ui/language.js", "ui/tree.js", "ui/tokens.css", "ui/mark.svg", "ui/fonts/*"); filesMatching("shared/url.js") { filter { line -> line.replace("'tldts'", "'/lib/tldts.js'") } } }
         from("$root/node_modules/tldts/dist/index.esm.min.js") { rename { "tldts.js" }; into("lib") }
         from("$root/node_modules/jsqr/dist/jsQR.js") { into("lib") }
         from("$root/node_modules/@mozilla/readability/Readability.js") { into("lib") }

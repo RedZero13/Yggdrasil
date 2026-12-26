@@ -4,6 +4,7 @@ import { app, call } from './state.js';
 import { ago } from './updates.js';
 import { sayWhen } from '/shared/when.js';
 import { treeFor, placeTree, drawTree, drawRoots, skyAt } from './tree.js';
+import { locale } from '/shared/language.js';
 
 const NAMES = { launch: 'Launch', updates: 'Updates', tasks: 'To do', later: 'Saved for later', note: 'Note', focus: 'Focus', clocks: 'World clocks', open: 'Memory', shields: 'Shields today', recent: 'Recently closed' };
 /** The button beside a panel's name. */
@@ -295,7 +296,7 @@ export function home() {
     const part = hour < 5 ? 'Good night' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
     const name = app.settings['home.name'];
     const time = app.settings['home.clock'] === 'off' ? '' : now.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: h12() });
-    const line = now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    const line = now.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
     hello.textContent = name ? `${part}, ${name}` : part;
     date.replaceChildren(...(time ? [h('time', time)] : []), line);
     summary(now);

@@ -104,7 +104,7 @@ Only when you ask, or turn it on:
 - **On Android** there are no extensions and no translation on the phone itself, and rules that go by what an element says (`:has-text`) are ignored. The scripts that take ads out of video players run there too.
 - **Sharing in calls:** sound can be shared from a tab, and on Windows from a whole screen. On Macs with macOS 15 or later the system's own picker is used, which doesn't offer single tabs.
 - **Devices:** a site can use the USB, Bluetooth, serial or HID device you pick, until you quit. A Bluetooth device that needs a code has to be paired in your system's settings first. Not on Android.
-- **Languages:** the interface is in English, Spanish and Hindi. The Spanish and Hindi haven't been read over by a native speaker yet. The Android app and any apps added by a suite are in English. Times such as “friday 4pm” are typed in English.
+- **Languages:** the interface is in English, Spanish and Hindi, on computers and on Android. The Spanish and Hindi haven't been read over by a native speaker yet. Any apps added by a suite are in English. Times such as “friday 4pm” are typed in English.
 - **Filters:** HTML filtering rules (`##^`) are ignored.
 
 How accessible it is, and what is still missing, is in [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md). How it is kept safe, and how to report a problem, is in [docs/SECURITY.md](docs/SECURITY.md) and [SECURITY.md](SECURITY.md).

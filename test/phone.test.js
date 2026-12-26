@@ -252,3 +252,68 @@ test('the Android code uses the same list of dangerous sites', () => {
 });
 
 test('nothing went wrong along the way', () => assert.deepEqual(k.problems, []));
+
+for (const [locale, lang, w] of [['es-MX', 'es', { menu: 'Menú', settings: 'Ajustes', look: 'Apariencia', memos: 'Apuntes', soon: /^Mañana / }], ['hi-IN', 'hi', { menu: 'मेन्यू', settings: 'सेटिंग', look: 'रूप-रंग', memos: 'मेमो', soon: /^कल / }]]) {
+  test(`in ${lang}, every screen speaks it, and what people and sites wrote stays as it was`, async () => {
+    const p = await phone({ locale, answers: { confirm: () => true }, kept: { ...known, saved: JSON.stringify({ bookmarks: [{ id: 'b', url: 'https://a.example/', title: 'Settings', at: 1, home: true }], later: [{ id: 'l', url: 'https://b.example/', title: 'Close all', at: 1 }], tasks: [{ id: 't', text: 'Share', due: Date.now() + 86_400_000, done: false }, { id: 'u', text: 'Menu', due: null, done: true }], note: '' }) } });
+    /** Whatever still has English in it, apart from names. */
+    const left = new Set();
+    const look = async (where) => {
+      await audit(p, `${lang}, ${where}`);
+      for (const x of await p.page.evaluate(() => {
+        const out = [];
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) if (!walk.currentNode.parentElement.closest('[translate="no"], textarea, script, style, option')) out.push(walk.currentNode.data);
+        for (const e of document.querySelectorAll('[aria-label], [title], [placeholder]')) if (!e.closest('[translate="no"]')) for (const k of ['aria-label', 'title', 'placeholder']) out.push(e.getAttribute(k) ?? '');
+        return out;
+      })) if (/\b(the|this|you|your|and|with|from|open|close|save|page|site|settings|delete|sync|phone|add|search|clear|show|on|off|not|new|turn)\b/i.test(x)) left.add(`${where}: ${x}`);
+      const wide = await p.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 1, `${lang}, ${where}: ${wide}px too wide`);
+    };
+    try {
+      assert.equal(await p.page.locator('html').getAttribute('lang'), lang);
+      await look('Home');
+      assert.equal(await p.page.locator('#home .date').innerText(), new Date().toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' }));
+      assert.match(await p.page.locator('.tasks time').first().innerText(), w.soon);
+      for (const own of ['Settings', 'Close all', 'Share', 'Menu']) await p.page.locator('#home').getByText(own, { exact: true }).waitFor();
+      const words = JSON.parse(fs.readFileSync(new URL(`../src/shared/lang/${lang}.json`, import.meta.url)));
+      const say = (x) => words[x] ?? x;
+      const shut = async () => { for (let i = 0; i < 4 && await p.page.locator('dialog[open]').count(); i++) { await p.say('back'); await p.page.waitForTimeout(60); } };
+      await p.press(w.menu); await look('the menu'); await p.press(w.settings); await look('Settings');
+      for (const s of ['Appearance', 'Search', 'Shields', 'Privacy', 'Reading mode', 'Sync', 'About']) { await p.page.locator('dialog').last().getByRole('button', { name: say(s) }).first().click(); await look(s); await p.say('back'); await p.page.waitForTimeout(80); }
+      await shut();
+      await p.press(w.menu); await p.press(say('Notes, memos and journal')); await look('notes');
+      assert.equal(p.last('confirm').title, say('Notes'));
+      for (const v of ['Memos', 'Journal', 'Deleted']) { await p.press(say(v)); await look(v); }
+      await p.press(say('Memos')); await p.press(say('New memo')); await look('a memo'); await shut();
+      await p.press(w.menu); await p.press(say('Bookmarks, later and history')); await look('the library'); await p.press(say('Later')); await p.page.getByText('Close all', { exact: true }).last().waitFor(); await look('later'); await p.press(say('History')); await look('history'); await shut();
+      await p.press(say('Search or enter address')); await p.page.locator('form.address input').fill('tides'); await look('an address'); await p.page.keyboard.press('Enter');
+      await p.arrive('https://duckduckgo.com/?q=tides', 'Settings', { blocked: 3 }); await p.page.locator('.shield').click(); await look('a site'); await shut();
+      await p.press(w.menu); await look('the menu on a page'); await shut();
+      await p.page.locator('.count').click(); await p.page.locator('dialog .title', { hasText: /^Settings$/ }).waitFor(); await look('tabs'); await p.press(say('Other devices')); await look('other devices'); await shut();
+      await p.say('held', { link: 'https://c.example/x', image: 'https://c.example/y.png', text: 'Share' }); await look('a link'); await shut();
+      const { id } = p.last('open');
+      for (const why of ['name', 'connect', 'slow', 'certificate', 'loop', 'unsafe', 'danger']) { await p.say('failed', { id, url: 'https://x.example/', why, http: why === 'connect' ? 'http://x.example/' : '', listed: 'x.example' }); await look(`trouble: ${why}`); }
+      await p.say('page', { id, url: 'https://x.example/', title: 'X', progress: 100 });
+      for (const what of ['camera', 'microphone', 'location', 'video', 'outside', 'download']) { p.say('ask', { key: what, id, what, host: 'x.example', app: 'Mail', name: 'tide.pdf', size: 2e6 }); await p.page.locator('dialog[open]').waitFor(); await look(`asked: ${what}`); await shut(); }
+      await p.say('notice', { text: 'tide.pdf was saved to Downloads.' }); await look('a notice');
+      assert.deepEqual([...left], []);
+      assert.deepEqual(p.problems, []);
+    } finally { await p.close(); }
+  });
+}
+
+test('the language changes at once, back and forth, and is this phone’s own', async () => {
+  const p = await phone({ kept: { ...known } });
+  try {
+    await p.press('Menu'); await p.press('Settings'); await p.press('Appearance');
+    const pick = p.page.locator('#s-look-language');
+    for (const [name, title, sheet] of [['Español', 'Apariencia', 'Ajustes'], ['हिन्दी', 'रूप-रंग', 'सेटिंग'], ['English', 'Appearance', 'Settings'], ['Español', 'Apariencia', 'Ajustes']]) {
+      await pick.selectOption({ label: name });
+      await p.page.getByRole('heading', { name: title, exact: true }).waitFor();
+      assert.equal(await p.page.locator('dialog h1').first().textContent(), sheet);
+    }
+    assert.match(await p.page.locator('#home .date').textContent(), / de /);
+    assert.deepEqual(p.problems, []);
+  } finally { await p.close(); }
+});

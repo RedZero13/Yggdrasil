@@ -10,6 +10,7 @@ import { voices } from './speak.js';
 import { NAME, TAGLINE, MAKER, MAKER_PLACE, MAKER_SITE, MAKER_EMAIL } from '/shared/about.js';
 import { BUILT_IN, isWholeList } from '/shared/filter-lists.js';
 import { accelerator, prettyKey } from '/shared/keys.js';
+import { locale } from '/shared/language.js';
 
 const { ygg } = window;
 const set = (key, value) => call('set', key, value);
@@ -111,7 +112,7 @@ let stay = null; // Redraws the list of sites that keep running, while it's on s
 function extras(id) {
   const note = h('p.help', { role: 'status' });
   if (id === 'shields') {
-    call('filtersUpdated').then((t) => say(note, `Filter lists from ${new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`));
+    call('filtersUpdated').then((t) => say(note, `Filter lists from ${new Date(t).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })}`));
     return h('div.stack', filterLists(), h('div.actions', h('button', { onclick: async (e) => {
       const b = e.currentTarget;
       b.disabled = true;
@@ -142,7 +143,7 @@ function extras(id) {
       button.onclick = () => (app.updates.phase === 'ready' ? call('command', 'app.restart') : call('checkUpdates'));
     };
     show();
-    return h('div.stack', h('p.help', `Yggdrasil ${app.version}, Chromium ${app.chrome}${app.updates.engineDate ? `, with security fixes up to ${new Date(app.updates.engineDate).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}. ${app.updates.edition === 'video' ? 'This build can play protected video.' : 'This build can’t play protected video.'}`), Object.assign(h('div.actions', button, note), { refresh: show }));
+    return h('div.stack', h('p.help', `Yggdrasil ${app.version}, Chromium ${app.chrome}${app.updates.engineDate ? `, with security fixes up to ${new Date(app.updates.engineDate).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}. ${app.updates.edition === 'video' ? 'This build can play protected video.' : 'This build can’t play protected video.'}`), Object.assign(h('div.actions', button, note), { refresh: show }));
   }
   if (id === 'about') {
     return h('div.about', h('img', { src: 'mark.svg', alt: '', width: 88, height: 88 }), h('div', h('p.name', NAME), h('p.tagline', TAGLINE)),

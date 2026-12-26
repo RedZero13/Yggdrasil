@@ -1,5 +1,7 @@
 import { h, icon, iconButton } from '/ui/dom.js';
 import { hostOf } from '/shared/url.js';
+import { speak } from '/ui/language.js';
+import { datesIn, pickLanguage } from '/shared/language.js';
 import { on, tell } from './native.js';
 import { apply, boot, isOurs, nameOf, onChange, own, settings, setOwn, shieldsOff, suite, sync } from './state.js';
 import { closeTop, dock, redraw, toast } from './sheet.js';
@@ -62,7 +64,7 @@ function drawBar() {
   shield.hidden = !t.url || !!t.failed || isOurs(url);
   shield.replaceChildren(icon(open ? 'lock-open' : off ? 'shield-off' : 'shield', 18), t.blocked && !off ? h('span', t.blocked > 99 ? '99+' : t.blocked) : '');
   shield.setAttribute('aria-label', `This site: ${open ? 'not encrypted, ' : ''}${off ? 'Shields off' : `${t.blocked || 'nothing'} blocked`}`);
-  address.replaceChildren(t.source ? icon('book-open', 16) : '', h('span', host || url));
+  address.replaceChildren(t.source ? icon('book-open', 16) : '', h('span', { translate: 'no' }, host || url));
   address.setAttribute('aria-label', `Address: ${host || url}. Edit`);
   const n = tabs.list.filter((x) => !!x.private === !!t.private).length;
   number.textContent = n > 99 ? '∞' : n;
@@ -88,7 +90,7 @@ function drawTrouble() {
   if (!f || f === failure) { failure = f ?? null; return; }
   failure = f;
   const [title, text] = WHY[f.why] ?? ['The page couldn’t be opened', 'Try again in a moment.'];
-  trouble.replaceChildren(icon(['certificate', 'unsafe', 'danger'].includes(f.why) ? 'shield-off' : 'circle-help', 40), h('h1', { id: 'trouble-h' }, title), h('p.host', hostOf(f.url)), h('p', text),
+  trouble.replaceChildren(icon(['certificate', 'unsafe', 'danger'].includes(f.why) ? 'shield-off' : 'circle-help', 40), h('h1', { id: 'trouble-h' }, title), h('p.host', { translate: 'no' }, hostOf(f.url)), h('p', text),
     f.http ? h('p', 'The site may not offer encrypted connections. You can open it without, but then others on the network can see what you do there.') : '',
     ...(f.why === 'danger' ? [h('div.actions', h('button.primary', { onclick: () => back() }, 'Leave')), h('details', h('summary', 'Why am I seeing this?'), h('p', `${f.listed} is on a public list of dangerous sites. The list is kept on this phone, so nobody was told that you came here. Lists can be wrong.`),
       h('button', { onclick: () => { const t = current(); t.failed = null; show(t.id); tell('danger-ok', { id: t.id, url: f.url }); } }, 'Open it anyway'))]
@@ -114,9 +116,21 @@ on('held', openHeld);
 on('here', (m) => { boot.isDefault = m.isDefault; if (sync.isOn && Date.now() - (sync.store.data.last ?? 0) > 60_000) sync.now(); });
 
 if (boot.suite) await import('/suite/index.js').then((m) => m.join(suite, { go, toast })).catch((err) => console.error(err));
-onChange(draw);
+/** The words come from the app's own files, and an app that adds itself brings its own. */
+const words = async (lang) => { try { return { ...await (await fetch(`/shared/lang/${lang}.json`)).json(), ...suite.words?.[lang] }; } catch (err) { console.warn('Language:', err.message); return null; } };
+let spoken = '';
+/** Dates are drawn again in the new language, so the words come first. */
+async function talk() {
+  const setting = settings.get('look.language');
+  if (setting === spoken) return;
+  spoken = setting;
+  datesIn(setting, navigator.languages);
+  await speak(pickLanguage(setting, navigator.languages), words);
+  draw();
+}
+onChange(() => { talk(); draw(); });
 apply();
-draw();
+await talk();
 const t = current();
 if (t.url) show(t.id);
 tell('cover', { on: false });

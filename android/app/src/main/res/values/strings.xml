@@ -1,5 +1,4 @@
 <resources>
-    <string name="name" translatable="false">Yggdrasil</string>
     <string name="old_title">Your phone’s page engine needs an update</string>
     <string name="old_text">Yggdrasil shows pages with Android System WebView, and the one on this phone is too old to be safe. Update it in the Play Store, then open Yggdrasil again.</string>
     <string name="old_button">Open the Play Store</string>

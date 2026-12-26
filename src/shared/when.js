@@ -1,5 +1,7 @@
 // Finds a time in what someone typed: "call Sam tomorrow 3pm" → { text: "call Sam", due }.
 
+import { locale } from './language.js';
+
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const UNIT = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 };
@@ -62,6 +64,7 @@ export function laterTimes(now = new Date()) {
 export function sayWhen(t, now = new Date(), hour12 = false) {
   const d = new Date(t);
   const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / UNIT.d);
-  const name = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : days > 1 && days < 7 ? d.toLocaleDateString('en-GB', { weekday: 'long' }) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  return `${name} ${d.toLocaleTimeString('en-GB', { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12 })}`;
+  const l = locale()?.startsWith('en') === false ? locale() : 'en-GB';
+  const name = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days === -1 ? 'Yesterday' : days > 1 && days < 7 ? d.toLocaleDateString(l, { weekday: 'long' }) : d.toLocaleDateString(l, { day: 'numeric', month: 'short' });
+  return `${name} ${d.toLocaleTimeString(l, { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12 })}`;
 }

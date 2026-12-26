@@ -64,7 +64,7 @@ Filter lists compile in a worker into a cached binary, so later launches skip pa
 
 ## Languages
 
-English in the code is the source. `src/shared/lang/*.json` maps what the English says to another language, with `{0}` where something goes in. `src/ui/language.js` watches the interface and replaces words before they're painted, so no screen has to know about languages. Menus go through `sayMenu`. What people and sites wrote is marked `translate="no"`. To add a language, add its file and its line in `INTERFACE`; what's missing stays in English.
+English in the code is the source. `src/shared/lang/*.json` maps what the English says to another language, with `{0}` where something goes in. `src/ui/language.js` watches the interface and replaces words before they're painted, so no screen has to know about languages. The phone uses the same file and the same words, and what Android shows by itself is in `res/values-*`. Dates follow `locale()`. Menus go through `sayMenu`. What people and sites wrote is marked `translate="no"`. To add a language, add its file and its line in `INTERFACE`; what's missing stays in English.
 
 ## Sites that keep running
 
