@@ -140,8 +140,14 @@ test('spelling is checked here, and nothing is fetched for English', async () =>
   await k.go('http://localhost/words');
   await k.page('document.querySelector("textarea").focus()');
   await k.main(() => { const w = globalThis.yggBrowser.lastWindow; w.pageMenu = (_t, p) => { globalThis.menu = p; }; w.current.view.webContents.focus(); });
-  for (const c of 'helllo there ') await k.main((_e, x) => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: x }); }, c);
-  await until(async () => (await k.page('document.querySelector("textarea").value')) === 'helllo there ', 'the words');
+  const type = async () => { for (const c of 'helllo there ') await k.main((_e, x) => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: x }); }, c); };
+  const words = () => k.page('document.querySelector("textarea").value');
+  await until(async () => { // Keys pressed before the page is drawn go nowhere.
+    await k.page('document.querySelector("textarea").value = ""; document.querySelector("textarea").focus()');
+    await type();
+    await new Promise((r) => { setTimeout(r, 300); });
+    return (await words()) === 'helllo there ';
+  }, 'the words');
   const space = () => k.main(() => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: ' ' }); });
   await new Promise((r) => { setTimeout(r, 1200); }); // Words are checked once the typing pauses.
   const word = await until(async () => {

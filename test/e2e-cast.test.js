@@ -12,7 +12,7 @@ import { serve as hand, source } from '../src/main/cast/serve.js';
 
 const PAGE = `<title>A film</title><canvas id="c" width="320" height="180"></canvas><video id="v" muted></video><script>
   const g = c.getContext('2d'); setInterval(() => { g.fillStyle = '#' + Math.random().toString(16).slice(2, 8); g.fillRect(0, 0, 320, 180); }, 50);
-  window.make = () => new Promise((done) => { const r = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }); const p = []; r.ondataavailable = (e) => p.push(e.data); r.onstop = async () => done(btoa([...new Uint8Array(await new Blob(p).arrayBuffer())].map((x) => String.fromCharCode(x)).join(''))); r.start(); setTimeout(() => r.stop(), 1200); });
+  window.make = () => new Promise((done) => { const r = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }); const p = []; let size = 0; const from = Date.now(); r.ondataavailable = (e) => { p.push(e.data); size += e.data.size; if (r.state === 'recording' && size > 6000 && Date.now() - from > 1200) r.stop(); }; r.onstop = async () => done(btoa([...new Uint8Array(await new Blob(p).arrayBuffer())].map((x) => String.fromCharCode(x)).join(''))); r.start(200); }); // Until there's something in it: a busy computer takes its time.
 </script>`;
 let k; let net; let tv;
 const routes = { '/': PAGE, '/plain': '<title>Words</title>' };
