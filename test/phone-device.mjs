@@ -154,12 +154,14 @@ await check('an app that came with the browser opens, loads its files and is ans
 });
 await check('nothing moves sideways on a smaller screen with larger text', async () => {
   const before = sh('wm', 'density');
-  sh('wm', 'density', '460'); sh('settings', 'put', 'system', 'font_scale', '1.3'); await wait(1500);
-  if (await face('document.querySelector("#home").hidden')) await press('Home');
+  sh('wm', 'density', '460'); sh('settings', 'put', 'system', 'font_scale', '1.3'); await wait(2500); // Android starts the window over for this.
+  await until(() => face('document.documentElement.dataset.ready === ""'), 'ready again', 60_000);
+  if (await face('document.querySelector("[aria-label=Home]").checkVisibility()')) await press('Home');
   await until(() => face('getComputedStyle(document.documentElement).fontSize === "20.8px"'), 'the text grew once'); picture('12-large');
   sh('input', 'swipe', '900', '1200', '150', '1200', '200'); await wait(700); picture('13-swiped');
+  assert.ok(Math.abs(await face('innerWidth') * 460 / 160 - Number(/(\d+)x\d+\s*$/.exec(sh('wm', 'size'))[1])) < 4, 'as wide as the screen');
   assert.deepEqual(await face('[scrollX, visualViewport.offsetLeft, visualViewport.scale, document.documentElement.scrollWidth - innerWidth]'), [0, 0, 1, 0]);
-  sh('wm', 'density', /Override/.test(before) ? /Override density: (\d+)/.exec(before)[1] : 'reset'); sh('settings', 'put', 'system', 'font_scale', '1.0'); await wait(1500);
+  sh('wm', 'density', /Override/.test(before) ? /Override density: (\d+)/.exec(before)[1] : 'reset'); sh('settings', 'put', 'system', 'font_scale', '1.0'); await wait(2500); await until(() => face('document.documentElement.dataset.ready === ""'), 'ready again', 60_000);
 });
 await check('nothing is lost when Android closes the app', async () => {
   await wait(1200); sh('input', 'keyevent', '3'); await wait(1000); sh('am', 'force-stop', APP); await wait(500);

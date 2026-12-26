@@ -32,7 +32,8 @@ test('the sentence being read is marked in the text', async () => {
 });
 
 test('a long read opens where it was left', async () => {
-  const at = await k.call('readerDo', 'place');
+  let at = 0; // It may still be gliding there.
+  await until(async () => { const was = at; at = await k.call('readerDo', 'place'); return at > 0.05 && at === was; }, 'it came to rest');
   assert.ok(at > 0.05, `place ${at}`);
   await k.call('command', 'page.reader');
   await until(async () => !(await k.current()).reader && !(await k.current()).loading);

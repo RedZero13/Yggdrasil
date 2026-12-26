@@ -22,6 +22,7 @@ class Page(private val home: MainActivity, val id: String, val isPrivate: Boolea
     /** The address of the page being shown or loaded, for the network threads to read. */
     @Volatile var url = ""
     @Volatile private var blocked = 0
+    @Volatile private var counting = false
     private var wentHttps: String? = null
     private var insecureOk = HashSet<String>()
     /** Whether it shows an app that came with the browser. Only those can load their files or talk to the interface. */
@@ -140,10 +141,13 @@ class Page(private val home: MainActivity, val id: String, val isPrivate: Boolea
             val to = r.url.toString()
             when { isApp(r.url.host) -> return if (r.method == "GET" && (trusted || r.isForMainFrame)) home.files.app(r) else Files.none() /* A form on a web page would get past the check on links. */; r.url.host == READER -> return if (r.isForMainFrame && r.method == "GET") home.files.article(r) else Files.none(); r.url.host == FACE -> return Files.none() }
             if (to.startsWith("http") && home.dangers.check(to) != null) { if (r.isForMainFrame) view.post { stopped(to) }; return Files.none() } // A new window's first page, or a frame.
+            // Counting starts over here, ahead of anything the new page asks for. When Android says that a page has started, a quick one has already asked.
+            if (r.isForMainFrame) blocked = 0
             if (r.isForMainFrame || !to.startsWith("http")) return null
             val kind = Shields.kindOf(to, r.requestHeaders, false)
             if (!shields.blocks(to, url, kind)) return null
             blocked++
+            if (!counting) { counting = true; view.postDelayed({ counting = false; if (home.has(this@Page)) state() }, 600) } // Some come long after the page has loaded.
             return Shields.nothing(kind)
         }
 
@@ -169,7 +173,7 @@ class Page(private val home: MainActivity, val id: String, val isPrivate: Boolea
         override fun onPageStarted(v: WebView, at: String, icon: Bitmap?) {
             if (at != "about:blank") url = at
             trusted = isApp(Uri.parse(at).host)
-            blocked = 0; state()
+            state()
             // Reached by a redirect, or before the lists were read. Late is better than never, and it won't run twice.
             val host = Sites.hostOf(at)
             if (host !in scripts && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) shields.script(host)?.let { v.evaluateJavascript(it, null); arm(host) }

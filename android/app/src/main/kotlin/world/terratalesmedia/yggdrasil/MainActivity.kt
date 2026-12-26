@@ -242,6 +242,7 @@ class MainActivity : Activity() {
 
     // ── Pages ──
 
+    fun has(p: Page) = open.containsValue(p)
     private fun at(id: String, isPrivate: Boolean) = open.getOrPut(id) { Page(this, id, isPrivate && many()) }
     private fun wake(id: String, isPrivate: Boolean, url: String): Page = open[id] ?: at(id, isPrivate).also { p -> asleep.remove(id)?.let(p::restore) ?: p.go(url) }
     private fun show(p: Page, behind: Boolean) {

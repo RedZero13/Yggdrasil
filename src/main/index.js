@@ -734,19 +734,23 @@ class Browser {
   }
 
   async shutdown() {
-    this.speech.stopAll();
-    this.cast.close();
-    this.suite.quit();
-    this.profiles.stopped();
-    this.updates.alone(!this.profiles.othersRunning);
-    if (this.settings.get('privacy.clear')) {
+    const sure = async (what) => { try { await what(); } catch (err) { console.error(err); } }; // One part failing must not keep the others from being done.
+    const clear = this.settings.get('privacy.clear');
+    if (clear) { // First, and written down at once, before anything that can take long or fail.
       this.session.data.windows = [];
       this.session.save();
       this.downloads.store.data = [];
       this.downloads.store.save();
       this.stats.today().hosts = {};
-      await this.clearData({ history: true, site: true });
+      this.stats.store?.save();
+      await this.clearData({ history: true });
+      this.flush();
     }
+    await sure(() => this.speech.stopAll());
+    await sure(() => this.cast.close());
+    await sure(() => this.suite.quit());
+    await sure(() => { this.profiles.stopped(); this.updates.alone(!this.profiles.othersRunning); });
+    if (clear) await sure(() => this.clearData({ site: true }));
     this.flush();
   }
 
