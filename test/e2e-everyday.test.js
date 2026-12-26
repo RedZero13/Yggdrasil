@@ -1,0 +1,124 @@
+// The small things every browser does, and people only notice when they're missing.
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { after, before, test } from 'node:test';
+import { launch, until } from './harness.js';
+
+let k; let server; let asked = [];
+before(async () => {
+  server = http.createServer((q, r) => {
+    const host = q.headers.host.split(':')[0];
+    if (host === 'hints.test') { asked.push(q.url); r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(['cat', ['cat', 'cat pictures', 'cat videos']])); return; }
+    r.setHeader('content-type', 'text/html');
+    if (q.url === '/secret') {
+      if (q.headers.authorization === `Basic ${btoa('ada:lovelace')}`) r.end('<title>Inside</title>In'); else { r.writeHead(401, { 'www-authenticate': 'Basic realm="Router"' }); r.end('<title>Outside</title>'); }
+    } else if (q.url === '/lure') r.end('<title>Lure</title><img src="http://elsewhere.com/secret">');
+    else if (q.url === '/write') r.end('<title>Write</title><textarea></textarea><a href="/other">x</a><script>let typed; document.querySelector("textarea").oninput = () => { typed = true; }; addEventListener("beforeunload", (e) => { if (typed) e.preventDefault(); });</script>');
+    else if (q.url === '/words') r.end('<title>Words</title><textarea spellcheck="true" style="font: 40px monospace; width: 600px; height: 200px"></textarea>');
+    else r.end(`<title>${q.url}</title><button onclick="navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }).then((s) => { document.title = 'Shared ' + s.getVideoTracks().length; }, (e) => { document.title = 'No: ' + e.name; })">Share</button>`);
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  k = await launch({ port: server.address().port, settings: { 'shields.https': false } });
+  await k.main(({ dialog }) => { globalThis.asked = []; globalThis.say = 1; dialog.showMessageBoxSync = (_w, o) => { globalThis.asked.push(o.message); return globalThis.say; }; });
+});
+after(async () => { await k?.close(); server?.closeAllConnections(); server?.close(); });
+
+const title = async (t) => until(async () => (await k.current()).title === t, `the title ${t}`);
+const click = (sel) => k.main(async (_e, s) => {
+  const wc = globalThis.yggBrowser.lastWindow.current.view.webContents;
+  const p = await wc.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(s)}).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+  for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, button: 'left', clickCount: 1, ...p });
+}, sel);
+
+test('a site that asks for a name and password itself can be signed in to', async () => {
+  await k.call('go', 'http://router.test/secret');
+  const row = k.ui.locator('.signin');
+  await row.waitFor();
+  await row.getByLabel('Name', { exact: true }).fill('ada');
+  await row.getByLabel('Password', { exact: true }).fill('wrong');
+  await k.ui.keyboard.press('Enter');
+  await until(async () => (await row.count()) && !(await row.getByLabel('Password', { exact: true }).inputValue()), 'it asks again');
+  await row.getByLabel('Name', { exact: true }).fill('ada');
+  await row.getByLabel('Password', { exact: true }).fill('lovelace');
+  await k.ui.keyboard.press('Enter');
+  await title('Inside');
+});
+
+test('a picture from elsewhere can’t ask for a password in the page’s name', async () => {
+  await k.go('http://page.test/lure');
+  await new Promise((r) => { setTimeout(r, 500); });
+  assert.equal(await k.ui.locator('.signin').count(), 0);
+});
+
+test('a page gets only the screen or tab that was picked', async () => {
+  await k.go('http://localhost/shown');
+  await k.main(() => { globalThis.yggBrowser.lastWindow.open({ url: 'http://localhost/call' }); });
+  await title('/call');
+  await click('button');
+  const form = k.ui.locator('.share');
+  await form.waitFor();
+  await k.ui.keyboard.press('Escape');
+  await until(async () => (await k.current()).title.startsWith('No: '), 'closing means no');
+  await click('button');
+  await form.waitFor();
+  await form.getByText('/shown').click();
+  assert.ok(await form.getByText('Share its sound too').isVisible());
+  await form.getByRole('button', { name: 'Share' }).click();
+  await title('Shared 1');
+  await k.page(`document.title = 'Waiting'`);
+  assert.equal(await k.main(() => globalThis.yggBrowser.share.open.size), 0);
+});
+
+test('leaving a page with unsaved words asks first', async () => {
+  await k.main(() => { globalThis.yggBrowser.lastWindow.open({ url: 'http://write.test/write' }); });
+  await title('Write');
+  const typing = async () => { await click('textarea'); await k.main(() => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; wc.sendInputEvent({ type: 'char', keyCode: 'a' }); }); await until(() => k.main(() => globalThis.yggBrowser.lastWindow.current.dirty), 'typing noticed'); };
+  await typing();
+  await k.call('go', 'http://write.test/other');
+  await until(() => k.main(() => globalThis.asked.length === 1), 'asked before going');
+  assert.equal(await k.page('document.querySelector("textarea").value'), 'a');
+  await until(async () => (await k.current()).url.endsWith('/write'), 'the address says where it still is');
+  await k.call('command', 'tab.close');
+  await until(() => k.main(() => globalThis.asked.length === 2), 'asked before closing');
+  assert.ok((await k.state()).tabs.some((t) => t.title === 'Write'));
+  await k.main(() => { globalThis.yggBrowser.lastWindow.win.close(); });
+  await until(() => k.main(() => globalThis.asked.length === 3), 'asked before the window closes');
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.ok((await k.state()).tabs.some((t) => t.title === 'Write'));
+  await k.main(() => { globalThis.say = 0; });
+  await k.call('command', 'tab.close');
+  await until(async () => !(await k.state()).tabs.some((t) => t.title === 'Write'), 'closed');
+});
+
+test('spelling is checked here, and nothing is fetched for English', async () => {
+  const r = await k.main(({ app }) => { const ses = globalThis.yggBrowser.sessions.get(''); return { on: ses.isSpellCheckerEnabled(), langs: ses.getSpellCheckerLanguages(), dir: app.getPath('userData') }; });
+  assert.ok(r.on && /^en-/.test(r.langs[0]), JSON.stringify(r));
+  await k.go('http://localhost/words');
+  await k.page('document.querySelector("textarea").focus()');
+  await k.main(() => { const w = globalThis.yggBrowser.lastWindow; w.pageMenu = (_t, p) => { globalThis.menu = p; }; w.current.view.webContents.focus(); });
+  for (const c of 'helllo there ') await k.main((_e, x) => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: x }); }, c);
+  await until(async () => (await k.page('document.querySelector("textarea").value')) === 'helllo there ', 'the words');
+  await new Promise((r) => { setTimeout(r, 1200); }); // Words are checked once the typing pauses.
+  const word = await until(async () => {
+    await k.main(() => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, button: 'right', clickCount: 1, x: 70, y: 35 }); });
+    await new Promise((r) => { setTimeout(r, 300); });
+    return k.main(() => globalThis.menu?.misspelledWord && { word: globalThis.menu.misspelledWord, better: globalThis.menu.dictionarySuggestions });
+  }, 'a marked word', 15_000);
+  assert.equal(word.word, 'helllo');
+  assert.ok(word.better.includes('hello'), word.better.join());
+});
+
+test('search suggestions are asked for only once turned on, and never in private', async () => {
+  await k.main(() => { globalThis.yggBrowser.engine = () => ({ id: 'x', name: 'X', url: 'http://x.test/?q=%s', hints: 'http://hints.test/?q=%s' }); });
+  await k.main(({ net }) => { const real = net.fetch.bind(net); net.fetch = (u, o) => (String(u).startsWith('http://hints.test/') ? globalThis.yggBrowser.sessions.get('').fetch(u, { ...o, bypassCustomProtocolHandlers: true }) : real(u, o)); });
+  assert.deepEqual(await k.call('searchHints', 'cat'), []);
+  assert.equal(asked.length, 0);
+  await k.main(() => globalThis.yggBrowser.setSetting('search.hints', true));
+  await k.call('command', 'bar.open');
+  await k.ui.locator('.commandbar input').fill('cat');
+  await k.ui.locator('.commandbar li', { hasText: 'cat videos' }).waitFor();
+  assert.deepEqual((await k.call('searchHints', 'cat')).map((x) => x.title), ['cat pictures', 'cat videos']);
+  asked = [];
+  for (const t of ['example.com', '>quit', '@tab', 'http://a.test/?token=1', 'me@mail.com']) assert.deepEqual(await k.call('searchHints', t), []);
+  assert.equal(asked.length, 0);
+});

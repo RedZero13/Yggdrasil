@@ -1,0 +1,148 @@
+import { chromium } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import electron from 'electron';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const mac = process.platform === 'darwin';
+const SLOW = process.env.CI ? 4 : 1; // Hosted machines are small and run several suites at once.
+export const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+export async function until(fn, what = fn, ms = 8000) {
+  const end = Date.now() + ms * SLOW;
+  let last;
+  while (Date.now() < end) {
+    try { last = await fn(); if (last) return last; } catch (err) { last = err; }
+    await wait(50);
+  }
+  throw new Error(`Timed out waiting for ${what} (last: ${last?.message ?? JSON.stringify(last)})`);
+}
+
+/** A web server standing in for the whole internet: every hostname resolves to it. */
+export async function serve(routes) {
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    const host = req.headers.host.split(':')[0];
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    seen.push({ host, path: url.pathname + url.search, headers: req.headers });
+    const hit = routes[`${host}${url.pathname}`] ?? routes[url.pathname];
+    if (!hit) { res.writeHead(404, { 'content-type': 'text/html' }); res.end('missing'); return; }
+    const { status = 200, headers = {}, body = '' } = typeof hit === 'string' ? { body: hit } : hit;
+    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers });
+    res.end(body);
+  });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  return { port: server.address().port, seen, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) };
+}
+
+/** Runs functions in the main process over Node's inspector. They receive (electron, arg). */
+async function inspect(url) {
+  const ws = new WebSocket(url);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  const waiting = new Map();
+  let n = 0;
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data); waiting.get(m.id)?.(m); waiting.delete(m.id); };
+  const send = (method, params) => new Promise((resolve) => { waiting.set(++n, resolve); ws.send(JSON.stringify({ id: n, method, params })); });
+  const evaluate = async (fn, arg) => {
+    const expression = `(async () => { const e = process.getBuiltinModule('module').createRequire(process.cwd() + '/')('electron'); return JSON.stringify(await (${fn})(e, ${JSON.stringify(arg) ?? 'undefined'})); })()`;
+    const { result, error } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (error || result.exceptionDetails) throw new Error(error?.message ?? result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result.value === undefined ? undefined : JSON.parse(result.result.value);
+  };
+  evaluate.detach = () => ws.close(); // Node won't exit while a debugger is attached.
+  return evaluate;
+}
+
+/** Opens Yggdrasil. If that fails, nothing is left running to keep the test process alive. */
+export async function launch(options) {
+  const started = [];
+  try { return await start(options, started); } catch (err) { for (const stop of started) stop(); throw err; }
+}
+
+async function start({ port, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ygg-test-')), settings, args = [], env = {} } = {}, started) {
+  if (settings) {
+    fs.mkdirSync(path.join(profile, 'yggdrasil'), { recursive: true });
+    fs.writeFileSync(path.join(profile, 'yggdrasil', 'settings.json'), JSON.stringify(settings));
+  }
+  const child = spawn(electron, [
+    '--inspect=0', '--remote-debugging-port=0', ROOT, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--no-proxy-server', ...(mac ? ['--use-mock-keychain'] : []),
+    ...(port ? [`--host-resolver-rules=MAP * 127.0.0.1:${port}`] : []), ...args,
+  ], { cwd: ROOT, env: { ...process.env, YGG_PROFILE: profile, YGG_TEST: '1', NODE_OPTIONS: '', YGG_SUITE: 'off', ...env }, stdio: ['ignore', 'ignore', 'pipe'] });
+  process.once('exit', () => child.kill('SIGKILL')); // A failed test must not leave a browser running.
+  started.push(() => child.kill('SIGKILL'));
+  const exited = new Promise((r) => { child.once('exit', r); });
+  let log = '';
+  child.stderr.on('data', (d) => { log += d; });
+  const [, nodeWs] = await until(() => log.match(/Debugger listening on (ws:\S+)/), 'main process');
+  const [, chromeWs] = await until(() => log.match(/DevTools listening on (ws:\S+)/), 'DevTools');
+  const evaluate = await inspect(nodeWs);
+  started.push(() => evaluate.detach());
+  if (args.includes('--quiet')) { // No window will come.
+    await until(() => evaluate(() => !!globalThis.yggBrowser?.started), 'start');
+    return { main: evaluate, close: async () => { evaluate.detach(); child.kill('SIGKILL'); await exited; } };
+  }
+  await until(() => evaluate(() => !!globalThis.yggBrowser?.lastWindow), 'first window');
+  const browser = await chromium.connectOverCDP(chromeWs);
+  const windows = () => browser.contexts().flatMap((c) => c.pages());
+  const problems = [];
+  const ui = await until(() => windows().find((w) => w.url().startsWith('ygg://ui/')), 'interface');
+  ui.context().setDefaultTimeout(6000 * SLOW);
+  ui.on('pageerror', (e) => problems.push(e.message));
+  ui.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  await ui.waitForSelector('.pane', { timeout: 6000 * SLOW }).catch(async () => {
+    await ui.reload(); // Errors from the first load predate our listeners.
+    await wait(500);
+    throw new Error(`Interface didn't render: ${problems.join('\n')}`);
+  });
+  const main = evaluate;
+  // A first launch compiles the filter lists, and pages wait for that. Not every test should time it.
+  await until(() => main(() => Promise.race([globalThis.yggBrowser.shields.ready.then(() => true), new Promise((r) => { setTimeout(r, 200); })])), 'filters', 30_000);
+  const state = () => main(() => globalThis.yggBrowser.lastWindow.state());
+  const current = async () => { const s = await state(); return s.tabs.find((t) => t.id === s.active); };
+  const call = (...a) => ui.evaluate((x) => window.ygg.call(...x), a);
+  /** Evaluate in the active tab's page. */
+  const page = (code) => main((_e, c) => globalThis.yggBrowser.lastWindow.current.view.webContents.executeJavaScript(c, true), code);
+  const go = async (url) => {
+    await call('go', url);
+    await until(async () => { const t = await current(); return !t.loading && (t.page || await page('document.readyState') === 'complete'); }, `load of ${url}`);
+  };
+  /** A real key press, routed like the user's. 'mod' is Command on a Mac and Control elsewhere. */
+  const press = (keyCode, modifiers = [], where = 'ui') => main((_e, a) => {
+    const w = globalThis.yggBrowser.lastWindow;
+    const wc = a.where === 'ui' ? w.ui.webContents : w.current.view.webContents;
+    wc.sendInputEvent({ type: 'keyDown', keyCode: a.keyCode, modifiers: a.modifiers });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: a.keyCode, modifiers: a.modifiers });
+  }, { keyCode, modifiers: modifiers.map((m) => (m === 'mod' ? (mac ? 'meta' : 'control') : m)), where });
+  const close = async () => {
+    await main(({ dialog }) => { dialog.showMessageBoxSync = () => 0; setTimeout(() => globalThis.yggBrowser.quit(), 50); }); // Nobody is here to say whether to leave unsaved words.
+    evaluate.detach();
+    const forced = setTimeout(() => child.kill('SIGKILL'), 8000 * SLOW);
+    const code = await exited;
+    clearTimeout(forced);
+    await browser.close().catch(() => {});
+    if (code !== 0) throw new Error(`Yggdrasil exited with ${code}\n${log.slice(-800)}`);
+  };
+  return { exited, log: () => log, detach: () => evaluate.detach(), ui, main, state, current, call, page, go, press, profile, problems, close };
+}
+
+/** Types into the page of the current tab as a person would. `get` returns the running browser. */
+export function typing(get) {
+  const type = async (id, text) => {
+    const k = get();
+    await k.main(() => globalThis.yggBrowser.lastWindow.current.view.webContents.focus());
+    const typed = async () => (await k.page(`document.getElementById('${id}').value`)).endsWith(text);
+    // Chromium drops keys pressed before a page's first frame, so type again if nothing arrived.
+    await until(async () => {
+      await k.page(`(() => { const e = document.getElementById('${id}'); e.focus(); e.select(); })()`);
+      await k.main((_e, t) => globalThis.yggBrowser.lastWindow.current.view.webContents.sendInputEvent && Promise.all([...t].map((c) => globalThis.yggBrowser.lastWindow.current.view.webContents.sendInputEvent({ type: 'char', keyCode: c }))), text);
+      for (let i = 0; i < 20; i++) { if (await typed()) return true; await wait(50); }
+      return false;
+    }, `typing ${text}`);
+  };
+  // A form only submits on the character event, which press() doesn't send.
+  const submit = () => get().main(() => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Enter' }); });
+  return { type, submit };
+}

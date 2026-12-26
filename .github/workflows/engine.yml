@@ -1,0 +1,38 @@
+# Chromium security fixes reach Yggdrasil only through a newer engine, so look for one every day.
+name: Engine update
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+      - run: npm ci
+      - run: npx install-electron
+      - id: engine
+        run: node scripts/engine.mjs >> "$GITHUB_OUTPUT"
+      - if: steps.engine.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.engine.outputs.version }}
+        run: |
+          branch="engine/$VERSION"
+          git ls-remote --exit-code origin "refs/heads/$branch" && exit 0
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Both editions are tested whichever engine is new: they share all their code.
+          if xvfb-run -a npm test && ELECTRON_OVERRIDE_DIST_PATH="$(node scripts/standard.mjs)" xvfb-run -a npm test; then result="All tests pass on both engines."; else result="**Some tests fail**, see this run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; fi
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git checkout -b "$branch"
+          git commit -am "Update the engine to $VERSION"
+          git push origin "$branch"
+          gh pr create --head "$branch" --title "Update the engine to $VERSION" --body "Brings in newer Chromium fixes. $result"

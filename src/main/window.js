@@ -1,0 +1,901 @@
+import { BaseWindow, dialog, Menu, WebContentsView, clipboard, shell } from 'electron';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { matchesDomain, siteOf, hostOf } from '../shared/url.js';
+import { storeId } from '../shared/extensions.js';
+import { readerSource, readerUrl } from './reader.js';
+import { savesItself } from './memory.js';
+import { Suite } from './suite.js';
+import { inScope } from '../shared/webapps.js';
+import { pickCode } from './watch.js';
+import { laterTimes, sayWhen } from '../shared/when.js';
+
+const UI_PRELOAD = path.join(import.meta.dirname, '../preload/ui.cjs');
+const mac = process.platform === 'darwin';
+const TITLES = { home: 'New tab', settings: 'Settings', library: 'Library', updates: 'Updates', manager: 'Task manager', ...Suite.titles };
+const INTERNAL = /^(file|ygg|ygg-[a-z]+):/; // Addresses a web page may not open.
+
+const HUES = [255, 25, 145, 60, 300, 205, 345, 95];
+
+/** One browser window: a transparent interface view, plus one sandboxed view per awake tab. */
+export class Window {
+  constructor(browser, { isPrivate = false, saved = null, webapp = null } = {}) {
+    this.browser = browser;
+    this.id = randomUUID();
+    this.isPrivate = isPrivate;
+    this.webapp = webapp; // One of WebApps: this window holds that site and nothing else.
+    this.privatePartition = `private-${this.id}`;
+    this.tabs = [];
+    this.closed = [];
+    this.asks = [];
+    this.groups = saved?.groups ?? []; // { id, name, hue, folded, spaceId }
+    this.name = webapp?.name ?? saved?.name ?? '';
+    this.active = null;
+    this.split = null; // { left, right } tab ids
+    this.lastIn = {}; // space id → tab id to return to
+    this.panes = [];
+    this.overlay = false;
+    this.spaceId = isPrivate ? 'private' : saved?.spaceId ?? (browser.spaces.find((x) => x.id === webapp?.spaceId) ?? browser.spaces[0]).id;
+
+    this.win = new BaseWindow({
+      width: 1360, height: 880, ...(saved ?? webapp)?.bounds, minWidth: 560, minHeight: 400, show: false, title: this.name || browser.title(),
+      backgroundColor: browser.dark() || browser.settings.get('look.frame') === 'deep' ? '#131a18' : '#e9eceb',
+      ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 20 } } : { frame: false }),
+    });
+    this.ui = new WebContentsView({ webPreferences: { preload: UI_PRELOAD, partition: 'ygg-ui', sandbox: true, spellcheck: false } });
+    this.ui.setBackgroundColor('#00000000');
+    this.win.contentView.addChildView(this.ui);
+    const wc = this.ui.webContents;
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('will-navigate', (e) => e.preventDefault());
+    wc.on('before-input-event', (e, input) => this.onKey(e, input));
+    wc.on('render-process-gone', () => wc.reload());
+    wc.once('did-finish-load', () => { wc.setZoomFactor(browser.scale()); this.win.show(); this.focusContent(); });
+    wc.loadURL('ygg://ui/index.html');
+
+    this.win.on('resize', () => this.fit());
+    for (const e of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) this.win.on(e, () => { this.fit(); this.push(); });
+    this.win.on('focus', () => { browser.lastWindow = this; browser.profiles.used(); browser.nameProfile(); });
+    this.win.on('close', (e) => { if (!this.sure && this.tabs.some((t) => t.view && t.dirty)) { e.preventDefault(); this.closeSafely(); return; } this.closing = true; if (webapp) { webapp.bounds = { ...this.win.getNormalBounds(), maximized: this.win.isMaximized() }; browser.webapps.store.save(); } browser.windowClosing(this); });
+    this.win.on('closed', () => {
+      for (const t of this.tabs) this.destroyView(t);
+      if (!wc.isDestroyed()) wc.close();
+      browser.windowClosed(this);
+    });
+    if ((saved ?? webapp)?.bounds?.maximized) this.win.maximize();
+
+    for (const t of saved?.tabs ?? []) this.tabs.push(this.makeTab({ ...t, asleep: !t.page, id: t.id }));
+    const first = this.tabs.find((t) => t.id === saved?.active) ?? this.tabs.find((t) => t.spaceId === this.spaceId);
+    if (first) this.activate(first.id); else this.open(webapp ? { url: webapp.url } : {});
+    this.fit();
+  }
+
+  // ── Tabs ────────────────────────────────────────────────────────────────
+
+  makeTab(init = {}) {
+    return {
+      id: randomUUID(), spaceId: this.spaceId, url: '', title: '', icon: null, pinned: false, page: null, view: null, nav: null,
+      asleep: false, loading: false, audible: false, muted: false, error: null, dirty: false, blocked: {}, hover: '', held: null,
+      openedBy: null, group: null, upgradedFrom: null, at: Date.now(), ...init,
+    };
+  }
+
+  /** An ordinary window, whose tabs are kept for next time. */
+  get plain() { return !this.isPrivate && !this.webapp; }
+  get(id) { return this.tabs.find((t) => t.id === id); }
+  get current() { return this.get(this.active); }
+  inSpace(id = this.spaceId) { return this.tabs.filter((t) => t.spaceId === id); }
+  partition(tab) {
+    if (this.isPrivate) return this.privatePartition;
+    if (Suite.owns(tab.url)) return Suite.partition;
+    return this.browser.partitionOf(tab.spaceId);
+  }
+
+  open({ url = null, page = url ? null : 'home', background = false, spaceId = this.spaceId, after = null, webContents = null, nav = null, title = '', group } = {}) {
+    if (this.webapp && this.tabs.length) { // A web app's window has one page. Anything else goes to the browser.
+      const w = this.browser.normalWindow();
+      if (!background) w.win.focus();
+      return w.open({ url, page, background, spaceId, webContents, nav, title });
+    }
+    const opener = this.get(after ?? (url ? this.active : null));
+    const joins = group ?? (opener?.spaceId === spaceId ? opener.group : null);
+    const tab = this.makeTab({ url: url ?? '', page, spaceId, nav, title, openedBy: after ?? (background ? this.active : null), asleep: !!nav, group: this.groups.some((g) => g.id === joins) ? joins : null });
+    const from = after ?? (url && this.browser.settings.get('tabs.nextTo') ? this.active : null);
+    let i = from ? this.tabs.findIndex((t) => t.id === from) + 1 : 0;
+    const family = new Set([from]); // Go after everything already hanging from that tab.
+    if (i) for (; this.tabs[i] && family.has(this.tabs[i].openedBy); i++) family.add(this.tabs[i].id);
+    this.tabs.splice(i || this.tabs.length, 0, tab);
+    if (webContents) this.attach(tab, new WebContentsView({ webContents }));
+    else if (url && !nav) this.load(tab, url);
+    if (!background) this.activate(tab.id);
+    this.changed();
+    return tab;
+  }
+
+  createView(tab) {
+    const session = this.browser.sessions.get(this.partition(tab));
+    const view = new WebContentsView({ webPreferences: {
+      session, sandbox: true, contextIsolation: true, nodeIntegrationInSubFrames: true, // Only so filters reach frames; nothing is exposed.
+      spellcheck: true, autoplayPolicy: 'document-user-activation-required', disableDialogs: false, safeDialogs: true,
+    } });
+    tab.partition = this.partition(tab);
+    this.attach(tab, view);
+  }
+
+  attach(tab, view) {
+    const wc = view.webContents;
+    tab.view = view;
+    tab.asleep = false;
+    view.setBackgroundColor('#ffffff');
+    view.setBorderRadius(this.browser.settings.get('look.radius'));
+    view.setVisible(false);
+    // Pages measure themselves as they load, so a new one starts at the size it will have.
+    const { width, height } = this.win.getContentBounds();
+    view.setBounds(this.panes[0] ?? { x: 0, y: 0, width, height });
+    this.win.contentView.addChildView(view, 0);
+    this.browser.tabsByContents.set(wc.id, { tab, win: this });
+    this.browser.extensions.addTab(tab, this);
+    this.browser.sessions.applyWebRTC(wc);
+
+    const set = (patch) => { Object.assign(tab, patch); this.changed(); };
+    wc.on('did-start-navigation', (d) => {
+      if (!d.isMainFrame || d.isSameDocument) return;
+      if (d.url.startsWith('chrome-error:')) return;
+      tab.going = d.url;
+      this.browser.share.drop(tab);
+      tab.blocked = {}; tab.cleanedAt = 0; tab.toldHeavy = false; tab.dirty = false; tab.hover = ''; tab.stale = false; tab.form = null; tab.key = null; tab.fields = null; tab.manifest = null;
+      this.asks = this.asks.filter((a) => (a.tab === tab && !a.lasting ? (a.reply(false), false) : true));
+      set({ error: null });
+    });
+    const arrived = (url) => {
+      if (url.startsWith('chrome-error:')) return;
+      if (!this.focusBlocks(url)) tab.held = null;
+      set({ url });
+      wc.setZoomFactor(this.browser.sites.get(url).zoom ?? 1);
+      if (!this.isPrivate && this.browser.settings.get('privacy.history')) this.browser.history.visit(url, wc.getTitle());
+    };
+    wc.on('did-navigate', (_e, url) => {
+      if (tab.stale) return; // Started before a focus session held this tab, and landed too late.
+      tab.icon = this.browser.icon(url); if (url.startsWith('https:')) tab.upgradedFrom = null;
+      this.browser.translate.left(tab);
+      arrived(url);
+    });
+    wc.on('did-navigate-in-page', (_e, url, main) => { if (main) arrived(url); });
+    wc.on('page-title-updated', (_e, title) => {
+      if (tab.held) return;
+      set({ title });
+      if (!this.isPrivate) this.browser.history.retitle(tab.url, title);
+    });
+    wc.on('page-favicon-updated', (_e, icons) => this.browser.loadIcon(tab, icons, wc.session, this).then(() => this.changed()));
+    wc.on('dom-ready', () => { if (readerSource(wc.getURL())) this.browser.dressReader(wc); });
+    wc.on('did-start-loading', () => set({ loading: true }));
+    wc.on('did-stop-loading', () => {
+      // Going back to a restored entry fires no title event, because the title was already known.
+      const title = !tab.held && tab.url === wc.getURL() && wc.getTitle();
+      set({ loading: false, ...(title && { title }) });
+      this.browser.passwords.settled(tab, this);
+      if (!tab.held && !tab.error) this.browser.translate.look(tab, this).catch(() => { /* The page has gone. */ });
+    });
+    wc.on('did-fail-load', (_e, code, reason, url, main) => {
+      if (!main || code === -3 || code === -20) return; // Cancelled by the user, a focus session or a warning.
+      if (tab.upgradedFrom && url.startsWith('https:')) set({ error: { kind: 'insecure', url: tab.upgradedFrom, host: hostOf(url) } });
+      else set({ error: { kind: code <= -200 && code > -300 ? 'certificate' : 'failed', url, host: hostOf(url), reason } });
+    });
+    wc.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') set({ loading: false, error: { kind: 'crashed', url: tab.url, host: hostOf(tab.url) } }); });
+    wc.on('audio-state-changed', (e) => set({ audible: e.audible }));
+    wc.on('update-target-url', (_e, url) => { tab.hover = url; if (tab.id === this.active) this.send('hover', url); });
+    wc.on('found-in-page', (_e, r) => { if (r.finalUpdate) this.send('found', { index: r.activeMatchOrdinal, total: r.matches }); });
+    wc.on('focus', () => { if (this.visibleIds().includes(tab.id) && this.active !== tab.id) { this.active = tab.id; this.changed(); } });
+    wc.on('before-input-event', (e, input) => { tab.gestureAt = Date.now(); this.onKey(e, input, tab); });
+    wc.on('before-mouse-event', (_e, m) => { if (m.type === 'mouseDown' || m.type === 'mouseUp') tab.gestureAt = Date.now(); });
+    wc.on('context-menu', (_e, p) => this.pageMenu(tab, p));
+    wc.on('enter-html-full-screen', () => { this.fullscreenTab = tab; this.wasFullscreen = this.win.isFullScreen(); this.win.setFullScreen(true); this.fit(); });
+    wc.on('leave-html-full-screen', () => { this.fullscreenTab = null; if (!this.wasFullscreen) this.win.setFullScreen(false); this.fit(); });
+    wc.on('did-redirect-navigation', (d) => { if (d.isMainFrame) tab.going = d.url; });
+    wc.on('will-prevent-unload', (e) => { if (this.leave([tab])) e.preventDefault(); else set({ url: wc.getURL(), loading: false }); });
+    wc.on('will-navigate', (d) => {
+      if (Suite.owns(tab.url)) { if (!Suite.owns(d.url)) { d.preventDefault(); if (/^https?:/.test(d.url)) this.open({ url: d.url, spaceId: tab.spaceId, after: tab.id }); } } // The suite's session is for the suite only.
+      else if (INTERNAL.test(d.url)) d.preventDefault();
+    });
+    wc.on('destroyed', () => { if (tab.view === view) { tab.view = null; if (this.get(tab.id) && !this.closing) this.close(tab.id); } });
+    wc.setWindowOpenHandler(({ url, disposition }) => {
+      if (Suite.owns(tab.url)) { if (Suite.owns(url) || /^https?:/.test(url)) this.open({ url, spaceId: tab.spaceId, after: tab.id }); return { action: 'deny' }; }
+      if (INTERNAL.test(url) || url.startsWith('javascript:')) return { action: 'deny' };
+      const clicked = Date.now() - (tab.gestureAt ?? 0) < 1500;
+      if (!clicked && this.browser.settings.get('shields.popups') && this.browser.shields.activeFor(tab.url)) {
+        this.send('notice', { text: `Blocked a pop-up from ${hostOf(tab.url)}`, action: { label: 'Open it', url } });
+        return { action: 'deny' };
+      }
+      return {
+        action: 'allow', outlivesOpener: true,
+        // Adopting the real child contents keeps window.opener intact, which sign-in pop-ups rely on.
+        createWindow: (options) => {
+          // Without `options.webContents` (noopener, middle-click) there is no opener to keep: open normally.
+          const child = this.open({ url, spaceId: tab.spaceId, after: tab.id, background: disposition === 'background-tab', webContents: options.webContents });
+          return child.view.webContents;
+        },
+      };
+    });
+    if (tab.muted) wc.setAudioMuted(true);
+  }
+
+  load(tab, url) {
+    if (tab.view && tab.partition !== this.partition({ ...tab, url })) this.destroyView(tab); // In or out of the suite.
+    tab.url = url;
+    if (!tab.view) this.createView(tab);
+    const cameFromHome = tab.page === 'home' || (Suite.owns(url) && Suite.pages?.includes(tab.page));
+    Object.assign(tab, { page: null, error: null, url, nav: null, title: cameFromHome || !tab.title ? hostOf(url) || url : tab.title, fromHome: tab.fromHome || cameFromHome });
+    tab.held = this.focusBlocks(url) ? url : null;
+    if (tab.held) {
+      tab.view.webContents.stop();
+      tab.stale = true; // Some loads are past cancelling; see did-navigate.
+      this.changed();
+      return;
+    }
+    this.begin(tab, (wc) => wc.loadURL(url).catch(() => {})); // Failures arrive through did-fail-load.
+    this.changed();
+  }
+
+  /** A focus session stopped this tab on its way to `url`. */
+  hold(tab, url) {
+    Object.assign(tab, { held: url, url, title: hostOf(url), icon: this.browser.icon(url), loading: false });
+    this.changed();
+  }
+
+  /** Stops at a warning instead of a dangerous page. */
+  warn(tab, url, listed) {
+    Object.assign(tab, { url, title: 'Dangerous site', icon: null, loading: false, error: { kind: 'danger', url, host: hostOf(url), listed } });
+    this.changed();
+  }
+
+  /** Starts a load, after the session's extensions if they're still loading. Only the newest one counts. */
+  begin(tab, start) {
+    const wc = tab.view.webContents;
+    const waiting = this.browser.extensions.loading(this.partition(tab));
+    const turn = tab.turn = {};
+    if (!waiting) { start(wc); return; }
+    waiting.then(() => { if (tab.turn === turn && !tab.held && tab.view?.webContents === wc && !wc.isDestroyed()) start(wc); });
+  }
+
+  /** Let held pages load once the session is over. */
+  release() {
+    for (const tab of this.tabs) {
+      if (!tab.held || !tab.view || this.focusBlocks(tab.held)) continue;
+      const { held, heldNav } = tab;
+      tab.held = null; tab.heldNav = null;
+      if (heldNav?.entries?.length) this.begin(tab, (wc) => wc.navigationHistory.restore(heldNav).catch(() => {}));
+      else if (tab.page) tab.url = held;
+      else this.load(tab, held);
+    }
+  }
+
+  destroyView(tab) {
+    const { view } = tab;
+    if (!view) return;
+    tab.view = null;
+    if (!this.win.isDestroyed()) this.win.contentView.removeChildView(view);
+    if (view.webContents && !view.webContents.isDestroyed()) {
+      this.browser.tabsByContents.delete(view.webContents.id);
+      view.webContents.close();
+    }
+  }
+
+  snapshot(tab) {
+    if (!tab.view) return tab.nav;
+    if (tab.heldNav) return tab.heldNav;
+    const h = tab.view.webContents.navigationHistory;
+    const entries = h.getAllEntries().filter((e) => /^https?:/.test(e.url) || Suite.owns(e.url));
+    if (!entries.length) return null;
+    const at = h.getEntryAtIndex(h.getActiveIndex())?.url;
+    return { entries: entries.slice(-30), index: Math.max(0, entries.slice(-30).findLastIndex((e) => e.url === at)) };
+  }
+
+  sleep(id) {
+    const tab = this.get(id);
+    if (!tab?.view || tab.page || this.visibleIds().includes(id)) return false;
+    if (tab.dirty && savesItself(hostOf(tab.url)) && !tab.agreed) { this.askToSleep(tab); return false; }
+    tab.agreed = false;
+    tab.url = readerSource(tab.url) ?? tab.url;
+    tab.nav = this.snapshot(tab);
+    this.destroyView(tab);
+    Object.assign(tab, { asleep: true, loading: false, audible: false, dirty: false });
+    this.changed();
+    return true;
+  }
+
+  /** Documents that save themselves are asked, the way closing them would, and keep their tab awake if they object. */
+  askToSleep(tab) {
+    const { view } = tab;
+    if (tab.asking) return;
+    tab.asking = true;
+    this.unsaved(tab).then((no) => {
+      tab.asking = false;
+      if (no || tab.view !== view) return;
+      tab.agreed = true;
+      if (!this.sleep(tab.id)) tab.agreed = false;
+    });
+  }
+
+  wake(tab) {
+    const { nav, url } = tab;
+    this.createView(tab);
+    tab.nav = null;
+    if (this.focusBlocks(url)) { tab.held = url; tab.heldNav = nav; return; }
+    const wc = tab.view.webContents;
+    // Moving through history before the restored entry commits crashes the renderer, so back() and forward() wait for this.
+    tab.waking = new Promise((done) => {
+      for (const e of ['did-navigate', 'did-fail-load', 'destroyed']) wc.once(e, done);
+      setTimeout(done, 10_000);
+    }).then(() => { tab.waking = null; });
+    if (nav?.entries?.length) this.begin(tab, () => wc.navigationHistory.restore(nav).catch(() => {}));
+    else if (url) this.begin(tab, () => wc.loadURL(url).catch(() => {}));
+  }
+
+  activate(id) {
+    const tab = this.get(id);
+    if (!tab) return;
+    const previous = this.current;
+    if (previous) previous.at = Date.now();
+    if (tab.spaceId !== this.spaceId) this.spaceId = tab.spaceId;
+    this.active = id;
+    this.lastIn[tab.spaceId] = id;
+    tab.at = Date.now();
+    if (this.split && ![this.split.left, this.split.right].includes(id)) this.splitHidden = true;
+    else this.splitHidden = false;
+    for (const v of this.visibleIds().map((x) => this.get(x))) if (v.asleep && !v.page) this.wake(v);
+    this.browser.extensions.selectTab(tab, this);
+    this.changed();
+    this.focusContent();
+  }
+
+  /** Whether the page says it holds something that isn't saved. One that hangs doesn't get a say. */
+  unsaved(tab) {
+    if (!tab.view || !tab.dirty) return Promise.resolve(false);
+    const code = "(() => { const e = document.createEvent('BeforeUnloadEvent'); e.initEvent('beforeunload', false, true); window.dispatchEvent(e); return e.defaultPrevented || !!e.returnValue; })()";
+    return Promise.race([tab.view.webContents.executeJavaScript(code).catch(() => false), new Promise((r) => { setTimeout(r, 1000, false); })]);
+  }
+  /** Asks whether to leave work behind. Only the system's own dialog can hold up a page that is on its way out. */
+  leave(tabs) {
+    this.activate(tabs[0].id);
+    const where = tabs.length > 1 ? `${tabs.length} tabs` : hostOf(tabs[0].url);
+    return dialog.showMessageBoxSync(this.win, { type: 'question', message: 'Leave without saving?', detail: `What you typed in ${where} may be lost.`, buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+  }
+  async closeSafely() {
+    if (this.checking) return;
+    this.checking = true;
+    const said = await Promise.all(this.tabs.map((t) => this.unsaved(t)));
+    const held = this.tabs.filter((_t, i) => said[i]);
+    this.sure = !held.length || this.leave(held);
+    this.checking = false;
+    const { quitting } = this.browser;
+    if (this.sure) { if (quitting) this.browser.quit(); else this.win.close(); } else { this.browser.quitting = false; this.browser.keepSession = false; }
+  }
+
+  close(id, { sure = false } = {}) {
+    const i = this.tabs.findIndex((t) => t.id === id);
+    if (i < 0) return;
+    const tab = this.tabs[i];
+    if (!sure && tab.view && tab.dirty && !tab.leaving) {
+      tab.leaving = true; // A second try closes it without asking.
+      this.unsaved(tab).then((yes) => { if (this.tabs.includes(tab) && (!yes || this.leave([tab]))) this.close(id, { sure: true }); tab.leaving = false; });
+      return;
+    }
+    this.browser.share.drop(tab);
+    if (!tab.page && tab.url) {
+      this.closed.push({ url: tab.url, title: tab.title, nav: this.snapshot(tab), spaceId: tab.spaceId, group: tab.group });
+      this.closed.splice(0, this.closed.length - 25);
+    }
+    this.asks = this.asks.filter((a) => (a.tab === tab ? (a.reply(false), false) : true));
+    const siblings = this.inSpace(tab.spaceId);
+    const at = siblings.indexOf(tab);
+    const partner = this.split && [this.split.left, this.split.right].find((x) => x !== id);
+    const wasSplit = this.split && (this.split.left === id || this.split.right === id);
+    this.tabs.splice(i, 1);
+    for (const t of this.tabs) if (t.openedBy === id) t.openedBy = tab.openedBy; // Its branches move up to where it hung.
+    this.destroyView(tab);
+    if (wasSplit) this.split = null;
+    if (this.active === id) {
+      this.active = null;
+      const next = (wasSplit && this.get(partner)) || siblings.find((t) => t.id === tab.openedBy) || siblings[at + 1] || siblings[at - 1];
+      if (next) this.activate(next.id); else if (this.webapp) this.win.close(); else this.open();
+    }
+    this.changed();
+  }
+
+  reopen(i = this.closed.length - 1) {
+    const [t] = this.closed.splice(i, 1);
+    if (!t) return;
+    const known = this.isPrivate || this.browser.spaces.some((s) => s.id === t.spaceId);
+    this.open({ ...t, page: null, spaceId: known ? t.spaceId : this.spaceId });
+  }
+
+  /** The tab beside this one in its own row: pinned, in the same group, or loose. */
+  beside(id, by) {
+    const tab = this.get(id);
+    const row = this.inSpace(tab?.spaceId).filter((t) => !t.pinned === !tab.pinned && t.group === tab.group && t.openedBy === tab.openedBy);
+    return row[row.indexOf(tab) + by] ?? null;
+  }
+  /** Moves a tab one place, for anyone who can't drag it. */
+  nudge(id, by) {
+    const next = this.beside(id, by);
+    if (!next) return;
+    const [a, b] = [this.get(id), next].map((t) => this.tabs.indexOf(t));
+    [this.tabs[a], this.tabs[b]] = [this.tabs[b], this.tabs[a]];
+    this.changed();
+  }
+
+  move(id, beforeId, spaceId) {
+    const tab = this.get(id);
+    if (!tab || id === beforeId) return;
+    if (spaceId && spaceId !== tab.spaceId) {
+      // Crossing into a space with separate cookies means reloading there.
+      const before = this.partition(tab);
+      const wasActive = this.active === id;
+      if (this.split && [this.split.left, this.split.right].includes(id)) this.split = null;
+      if (wasActive) {
+        const s = this.inSpace(tab.spaceId).filter((t) => t.id !== id);
+        if (s.length) this.activate(s.at(-1).id); else this.open({ spaceId: tab.spaceId });
+      }
+      tab.spaceId = spaceId;
+      tab.group = null;
+      if (tab.view && this.partition(tab) !== before) { this.destroyView(tab); tab.asleep = !tab.page; tab.nav = null; }
+    }
+    this.tabs.splice(this.tabs.indexOf(tab), 1);
+    const i = beforeId ? this.tabs.findIndex((t) => t.id === beforeId) : -1;
+    this.tabs.splice(i < 0 ? this.tabs.length : i, 0, tab);
+    tab.group = this.get(beforeId)?.group ?? null; // Dropped among a group's tabs, it joins them.
+    this.changed();
+  }
+
+  // ── Groups ──────────────────────────────────────────────────────────────
+
+  /** Puts tabs in a group, making one if `into` is missing. */
+  group(ids, into = null, { name = '', hue } = {}) {
+    const mine = ids.map((id) => this.get(id)).filter((t) => t && !t.page);
+    if (!mine.length) return null;
+    const { spaceId } = mine[0];
+    let g = this.groups.find((x) => x.id === into);
+    if (!g) {
+      g = { id: randomUUID().slice(0, 8), name, hue: hue ?? HUES[this.groups.length % HUES.length], folded: false, spaceId };
+      this.groups.push(g);
+    }
+    for (const t of mine) { t.group = g.id; t.pinned = false; }
+    this.changed();
+    return g.id;
+  }
+
+  ungroup(id) { for (const t of this.tabs) if (t.group === id) t.group = null; this.changed(); }
+  editGroup(id, patch) { const g = this.groups.find((x) => x.id === id); if (g) { Object.assign(g, patch); this.changed(); } }
+  inGroup(id) { return this.tabs.filter((t) => t.group === id); }
+
+  /** The tab and every page opened from it. */
+  family(id) {
+    const ids = new Set([id]);
+    for (const t of this.tabs) if (ids.has(t.openedBy)) ids.add(t.id);
+    return [...ids];
+  }
+
+  /** One group for each site with two or more loose tabs. */
+  groupSites() {
+    const sites = Map.groupBy(this.inSpace().filter((t) => !t.pinned && !t.page && !t.group && siteOf(t.url)), (t) => siteOf(t.url));
+    let n = 0;
+    for (const [site, tabs] of sites) if (tabs.length > 1) { n++; this.group(tabs.map((t) => t.id), null, { name: site.replace(/\.[a-z.]+$/, '').replace(/^./, (c) => c.toUpperCase()) }); }
+    return n;
+  }
+
+  setSpace(id) {
+    if (this.isPrivate || !this.browser.spaces.some((s) => s.id === id)) return;
+    this.spaceId = id;
+    const tab = this.get(this.lastIn[id]) ?? this.inSpace(id)[0];
+    if (tab && tab.spaceId === id) this.activate(tab.id); else this.open({ spaceId: id });
+  }
+
+  step(by) {
+    const s = this.inSpace().toSorted((a, b) => b.pinned - a.pinned);
+    this.activate(s[(s.findIndex((t) => t.id === this.active) + by + s.length) % s.length]?.id);
+  }
+
+  // ── Navigation ──────────────────────────────────────────────────────────
+
+  async back() {
+    const t = this.current;
+    if (t.waking) await t.waking;
+    if (t.page || !this.get(t.id)) return;
+    const h = t.view?.webContents.navigationHistory;
+    const under = t.view?.webContents.getURL();
+    const stopped = t.held ?? (t.error?.kind === 'danger' && t.error.url);
+    if (stopped && under && under !== stopped) { // Stopped before anything committed: the previous page is still there.
+      Object.assign(t, { held: null, error: null, url: under, title: t.view.webContents.getTitle(), icon: this.browser.icon(under) });
+      this.changed();
+    } else if (h?.canGoBack()) { t.error = null; h.goBack(); } else if (t.fromHome) { t.page = 'home'; t.error = null; this.changed(); }
+  }
+
+  async forward() {
+    const t = this.current;
+    if (t.waking) await t.waking;
+    if (!this.get(t.id)) return;
+    if (t.page && t.view?.webContents.getURL()) { t.page = null; this.changed(); this.focusContent(); return; }
+    t.view?.webContents.navigationHistory.goForward();
+  }
+
+  reload(hard) {
+    const t = this.current;
+    if (t.page || !t.view) return;
+    if (t.error) this.load(t, t.error.url);
+    else if (hard) t.view.webContents.reloadIgnoringCache();
+    else t.view.webContents.reload();
+  }
+
+  show(page) {
+    const existing = this.inSpace().find((t) => t.page === page);
+    if (existing) return this.activate(existing.id);
+    if (this.current?.page === 'home') { this.current.page = page; return this.changed(); }
+    return this.open({ page });
+  }
+
+  async reader() {
+    const t = this.current;
+    if (!t.view || t.page) return;
+    const wc = t.view.webContents;
+    if (readerSource(t.url)) { if (this.split && !this.splitHidden) { this.split = null; this.close(t.id); } else this.back(); return; }
+    const url = await readerUrl(wc).catch(() => null);
+    if (url && this.browser.settings.get('reader.beside') && !this.split) { const { id } = this.open({ url, background: true, after: t.id, spaceId: t.spaceId }); this.toggleSplit(id); this.activate(id); }
+    else if (url) wc.loadURL(url).catch(() => {});
+    else this.send('notice', { text: 'There isn’t enough text here to read.' });
+  }
+
+  /** One of the suite's apps, in this tab if it holds nothing yet. */
+  app(url) {
+    const t = this.current;
+    const tab = t?.page === 'home' || Suite.pages?.includes(t?.page) ? (this.load(t, url), t) : this.open({ url });
+    this.focusContent();
+    return tab;
+  }
+
+  zoom(by) {
+    const t = this.current;
+    if (!t.view || t.page) return;
+    const wc = t.view.webContents;
+    const z = by ? Math.min(3, Math.max(0.5, Math.round((wc.getZoomFactor() + by) * 10) / 10)) : 1;
+    wc.setZoomFactor(z);
+    if (!this.isPrivate) this.browser.sites.set(t.url, { zoom: z === 1 ? undefined : z });
+    this.send('notice', { text: `Zoom ${Math.round(z * 100)}%` });
+    this.changed();
+  }
+
+  toggleSplit(id) {
+    if (this.split && !this.splitHidden && !id) { this.split = null; return this.activate(this.active); }
+    const left = this.active;
+    const other = id && id !== left ? id : this.open({ background: true, after: left }).id;
+    this.split = { left, right: other };
+    this.splitHidden = false;
+    return this.activate(id ? left : other);
+  }
+
+  // ── Layout ──────────────────────────────────────────────────────────────
+
+  visibleIds() {
+    if (this.split && !this.splitHidden) return [this.split.left, this.split.right];
+    return this.active ? [this.active] : [];
+  }
+
+  /** Something other than the page occupies this tab's pane. */
+  covered(tab) { return !!(tab.page || tab.error || this.focusBlocks(tab.url)); }
+
+  fit() {
+    if (this.win.isDestroyed()) return;
+    const { width, height } = this.win.getContentBounds();
+    this.ui.setBounds({ x: 0, y: 0, width, height });
+    this.place();
+  }
+
+  place() {
+    if (this.win.isDestroyed()) return;
+    const ids = this.visibleIds();
+    for (const tab of this.tabs) {
+      if (!tab.view) continue;
+      const i = ids.indexOf(tab.id);
+      const full = this.fullscreenTab === tab;
+      const rect = full ? { ...this.ui.getBounds() } : this.panes[i];
+      const visible = full || (i >= 0 && !!rect && this.panes.length === ids.length && !this.covered(tab));
+      if (visible) tab.view.setBounds(rect);
+      tab.view.setVisible(visible);
+    }
+    if (this.panel) { if (this.panelAt) this.panel.view.setBounds(this.panelAt); this.panel.view.setVisible(!!this.panelAt && !this.fullscreenTab); }
+    this.raise();
+  }
+
+  /** Pages sit above the interface, except while a menu or the command bar needs to float over them. */
+  raise() {
+    const top = this.overlay && !this.fullscreenTab;
+    if (this.uiOnTop === top && this.uiCount === this.win.contentView.children.length) return;
+    this.uiOnTop = top;
+    this.uiCount = this.win.contentView.children.length;
+    if (top) this.win.contentView.addChildView(this.ui);
+    else this.win.contentView.addChildView(this.ui, 0);
+  }
+
+  /** An extension's side panel: { id, name, view }. One at a time. */
+  showPanel(panel) {
+    this.closePanel();
+    this.panel = panel;
+    this.panelAt = null;
+    const wc = panel.view.webContents;
+    panel.view.setBackgroundColor('#ffffff');
+    panel.view.setBorderRadius(this.browser.settings.get('look.radius'));
+    wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) this.open({ url }); return { action: 'deny' }; });
+    wc.on('will-navigate', (e) => { if (!e.url.startsWith(`chrome-extension://${panel.id}/`)) { e.preventDefault(); if (/^https?:/.test(e.url)) this.open({ url: e.url }); } });
+    wc.on('before-input-event', (e, input) => this.onKey(e, input));
+    this.win.contentView.addChildView(panel.view);
+    panel.view.setVisible(false); // Until the interface has made room.
+    this.changed();
+  }
+  closePanel() {
+    const p = this.panel;
+    if (!p) return;
+    this.panel = null;
+    if (!this.win.isDestroyed()) this.win.contentView.removeChildView(p.view);
+    if (!p.view.webContents.isDestroyed()) p.view.webContents.close();
+    this.changed();
+  }
+
+  setLayout({ panes, overlay, panel }) {
+    const k = this.browser.scale(); // The interface measures in its own, zoomed, pixels.
+    const px = (p) => ({ x: Math.round(p.x * k), y: Math.round(p.y * k), width: Math.max(1, Math.round(p.width * k)), height: Math.max(1, Math.round(p.height * k)) });
+    this.panes = panes.map(px);
+    this.panelAt = panel && px(panel);
+    this.overlay = overlay;
+    this.place();
+  }
+
+  focusContent() {
+    const t = this.current;
+    if (t?.view && !this.covered(t)) t.view.webContents.focus();
+    else this.ui.webContents.focus();
+  }
+
+  // ── State ───────────────────────────────────────────────────────────────
+
+  changed() {
+    if (this.groups.some((g) => !this.tabs.some((t) => t.group === g.id))) this.groups = this.groups.filter((g) => this.tabs.some((t) => t.group === g.id));
+    this.place();
+    this.push();
+    if (!this.isPrivate) this.browser.saveSession();
+  }
+
+  push() {
+    this.queued ??= setTimeout(() => this.pushNow(), 12);
+  }
+
+  pushNow() {
+    clearTimeout(this.queued);
+    this.queued = null;
+    this.send('state', this.state());
+  }
+
+  send(name, data) {
+    if (this.queued && name !== 'state') this.pushNow(); // Keep order: "find" must not overtake the tab switch before it.
+    const wc = this.ui.webContents;
+    if (wc && !wc.isDestroyed()) wc.send(`ui:${name}`, data);
+  }
+
+  state() {
+    const { browser } = this;
+    return {
+      spaces: this.isPrivate ? [{ id: 'private', name: 'Private', hue: 300, isolated: true }] : browser.spaces,
+      spaceId: this.spaceId,
+      isPrivate: this.isPrivate,
+      name: this.name,
+      webapp: this.webapp && { id: this.webapp.id, name: this.webapp.name, icon: this.webapp.icon, hue: this.webapp.hue },
+      profile: browser.profile,
+      groups: this.groups,
+      active: this.active,
+      visible: this.visibleIds(),
+      maximized: !this.win.isDestroyed() && this.win.isMaximized(),
+      fullscreen: !this.win.isDestroyed() && this.win.isFullScreen(),
+      canReopen: this.closed.length > 0,
+      closed: this.closed.map(({ url, title }, i) => ({ url, title, i })).reverse().slice(0, 6),
+      focus: browser.focus,
+      asks: this.asks.map(({ id, tab, host, text, target, once, yes, no, form }) => ({ id, tabId: tab.id, host, text, target, once, yes, no, form })),
+      actions: browser.extensions.actions(this),
+      panel: this.panel ? { id: this.panel.id, name: this.panel.name } : null,
+      adding: browser.extensions.busy ?? null,
+      offers: this.tabs.filter((t) => t.offer).map((t) => ({ id: t.offer.id, tabId: t.id, host: hostOf(t.offer.origin), user: t.offer.user, verdict: t.offer.verdict })),
+      tabs: this.tabs.map((t) => {
+        const h = !t.page && t.view?.webContents.navigationHistory;
+        const source = readerSource(t.url);
+        const url = source ?? t.url;
+        const at = Suite.at(url);
+        return {
+          id: t.id, spaceId: t.spaceId, url, parent: t.openedBy ?? null, title: TITLES[t.page] ?? (t.title?.startsWith(at?.name) ? at.name : t.title || hostOf(url) || url), icon: t.page ? null : t.icon,
+          group: t.group, app: at, zoom: t.id === this.active && !t.page && t.view ? t.view.webContents.getZoomFactor() : 1, watched: !this.isPrivate && browser.watch.pages.some((p) => p.url === url),
+          page: t.page ?? (t.error ? 'error' : this.focusBlocks(t.url) ? 'held' : null), error: t.error, pinned: t.pinned, asleep: t.asleep, loading: t.loading,
+          audible: t.audible, muted: t.muted, reader: !!source, at: t.at,
+          back: !!h && (h.canGoBack() || !!t.fromHome || !!((t.held || t.error?.kind === 'danger') && t.view.webContents.getURL())), forward: h ? h.canGoForward() : !!(t.page && t.view?.webContents.getURL()),
+          blocked: Object.values(t.blocked).reduce((a, b) => a + b, 0),
+          shields: browser.shields.activeFor(url), saved: browser.isBookmarked(url), key: t.key ?? null, fields: t.fields?.kind ?? null, translate: t.page || source || !t.view ? null : browser.translate.state(t), inside: !!this.webapp && inScope(url, this.webapp.scope), install: this.plain && !t.page && t.manifest ? (browser.webapps.at(url)?.id ?? true) : null, store: this.isPrivate || t.page ? null : this.storeItem(url),
+        };
+      }),
+    };
+  }
+
+  /** On an extension's page in the Chrome Web Store, what the address bar should offer. */
+  storeItem(url) {
+    const id = url.startsWith('https://chrome') ? storeId(url) : null;
+    return id && { id, added: !!this.browser.extensions.get(id) };
+  }
+
+  countBlocked(tab, host) {
+    tab.blocked[host] = (tab.blocked[host] ?? 0) + 1;
+    this.push();
+  }
+
+  focusBlocks(url) {
+    const { focus, settings } = this.browser;
+    return !!focus && focus.until > Date.now() && matchesDomain(url, this.browser.focusSites(settings.get('focus.sites')));
+  }
+
+  ask({ tab, what, host, text, target, reply, once, lasting, yes, no, form }) {
+    const twin = this.asks.find((a) => a.tab === tab && a.what === what && a.target === target);
+    if (twin) { const first = twin.reply; twin.reply = (...r) => { first(...r); reply(...r); }; return; }
+    this.asks.push({ id: randomUUID(), tab, what, host, text, target, reply, once, lasting, yes, no, form });
+    this.changed();
+  }
+
+  answer(id, allow, remember, typed) {
+    const i = this.asks.findIndex((a) => a.id === id);
+    if (i < 0) return;
+    const [ask] = this.asks.splice(i, 1);
+    ask.reply(allow === true, remember === true, ...(ask.form ? [typed] : []));
+    this.changed();
+  }
+
+  // ── Input ───────────────────────────────────────────────────────────────
+
+  onKey(event, input, tab) {
+    if (input.type !== 'keyDown') return;
+    const id = this.browser.commands.match(input, { capturing: this.capturing });
+    if (!id || (tab && Suite.at(tab.url)?.keys?.includes(id))) return; // An app may keep Save, Find and the like for itself.
+    event.preventDefault();
+    this.browser.commands.run(id, this);
+  }
+
+  pageMenu(tab, p) {
+    const wc = tab.view.webContents;
+    const { commands } = this.browser;
+    const sep = { type: 'separator' };
+    const cmd = (id) => ({ label: commands.title(id), click: () => commands.run(id, this) });
+    const engine = this.browser.engine();
+    const quote = p.selectionText.trim().slice(0, 32);
+    const items = [];
+    if (p.linkURL) {
+      items.push(
+        { label: 'Open link in new tab', click: () => this.open({ url: p.linkURL, background: true, after: tab.id, spaceId: tab.spaceId }) },
+        { label: 'Open link in split view', click: () => this.toggleSplit(this.open({ url: p.linkURL, background: true, after: tab.id, spaceId: tab.spaceId }).id) },
+        { label: 'Open link in private window', click: () => this.browser.newWindow({ isPrivate: true, url: p.linkURL }) },
+        { label: 'Save link for later', visible: !this.isPrivate, click: () => this.browser.saveLater(p.linkURL, p.linkText) },
+        { label: 'Copy link', click: () => clipboard.writeText(this.browser.clean(p.linkURL)) }, sep);
+    }
+    if (p.mediaType === 'image') {
+      items.push(
+        { label: 'Open image in new tab', click: () => this.open({ url: p.srcURL, background: true, after: tab.id }), visible: /^https?:/.test(p.srcURL) },
+        { label: 'Save image', click: () => wc.downloadURL(p.srcURL) },
+        { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) }, ...this.browser.suite.linkMenu(this, tab, p), sep);
+    }
+    if (p.misspelledWord) items.push(...(p.dictionarySuggestions.length ? p.dictionarySuggestions.slice(0, 5).map((word) => ({ label: word, click: () => wc.replaceMisspelling(word) })) : [{ label: 'No suggestions', enabled: false }]), { label: 'Add to dictionary', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, sep);
+    if (p.isEditable && (tab.key || tab.fields)) items.push(...(tab.key ? [cmd('page.login')] : []), ...(tab.fields ? [cmd('page.form')] : []), sep);
+    if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, sep, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle', label: 'Paste as plain text' }, { role: 'selectAll' }, sep);
+    else if (quote) items.push({ role: 'copy' });
+    if (quote) items.push({ label: `Search ${engine.name} for “${quote}${p.selectionText.trim().length > 32 ? '…' : ''}”`, click: () => this.open({ url: this.browser.searchFor(p.selectionText.trim()), after: tab.id }) }, sep);
+    if (quote && !p.isEditable) items.push(...this.browser.suite.pageMenu(this, tab, p));
+    if (!items.length) items.push({ label: 'Back', enabled: wc.navigationHistory.canGoBack() || !!tab.fromHome, click: () => this.back() }, cmd('page.reload'), sep, cmd('page.reader'), cmd('page.speak'), cmd('page.bookmark'), cmd('page.later'), sep, cmd('page.watch'),
+      { label: 'Watch only this part', visible: !this.isPrivate && /^https?:/.test(tab.url), click: () => this.watchPart(tab, p) }, sep, cmd('page.save'), cmd('page.shot'), cmd('page.print'), cmd('page.source'), sep);
+    const extra = this.browser.extensions.menu(tab, this, p);
+    if (extra.length) items.push(...extra, sep);
+    items.push({ label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) });
+    Menu.buildFromTemplate(items).popup({ window: this.win });
+  }
+
+  async watchPart(tab, p) {
+    const z = tab.view.webContents.getZoomFactor();
+    const part = await tab.view.webContents.executeJavaScriptInIsolatedWorld(998, [{ code: pickCode(p.x / z, p.y / z) }]).catch(() => null);
+    if (part) this.sendFocused('watchPage', part); else this.send('notice', { text: 'There’s nothing to watch there. Try the text itself.' });
+  }
+
+  sendFocused(name, data) { this.ui.webContents.focus(); this.send(name, data ?? null); }
+
+  /** What a web app's window offers, in place of the browser's main menu. */
+  appMenu() {
+    const { webapp, browser } = this;
+    const go = (id, label) => ({ label, accelerator: browser.commands.key(id).replace('Mod', mac ? 'Cmd' : 'Ctrl') || undefined, registerAccelerator: false, click: () => browser.commands.run(id, this) });
+    const has = browser.webapps.list().find((a) => a.id === webapp.id)?.shortcut;
+    Menu.buildFromTemplate([
+      { label: 'Open in Yggdrasil', click: () => this.open({ url: this.current.url }) }, go('page.copy', 'Copy address'), { type: 'separator' },
+      go('page.back', 'Back'), go('page.forward', 'Forward'), go('page.reload', 'Reload'), { label: 'Go to the start', click: () => this.load(this.current, webapp.url) }, { type: 'separator' },
+      go('page.find', 'Find in page'), go('page.zoomIn', 'Zoom in'), go('page.zoomOut', 'Zoom out'), go('page.print', 'Print'), { type: 'separator' },
+      has ? { label: 'Remove from this computer’s apps', click: () => browser.webapps.dropShortcut(webapp) } : { label: 'Add to this computer’s apps', click: () => this.send('notice', { text: browser.webapps.addShortcut(webapp.id) ? `${webapp.name} is with your other apps now.` : 'That couldn’t be added.' }) },
+      { label: `Remove ${webapp.name}`, click: () => browser.webapps.remove(webapp.id) },
+    ]).popup({ window: this.win });
+  }
+
+  groupMenu(id) {
+    const g = this.groups.find((x) => x.id === id);
+    if (!g) return;
+    const tabs = this.inGroup(id);
+    Menu.buildFromTemplate([
+      { label: 'Name and colour', click: () => this.sendFocused('editGroup', id) },
+      { label: g.folded ? 'Unfold' : 'Fold', click: () => this.editGroup(id, { folded: !g.folded }) },
+      { label: 'New tab in group', click: () => this.open({ group: id }) },
+      { type: 'separator' },
+      { label: 'Put tabs to sleep', click: () => tabs.forEach((t) => this.sleep(t.id)) },
+      { label: 'Save tabs for later and close', visible: !this.isPrivate, click: () => { for (const t of tabs) this.browser.saveLater(t.url, t.title); tabs.forEach((t) => this.close(t.id)); } },
+      { label: 'Ungroup', click: () => this.ungroup(id) },
+      { type: 'separator' },
+      { label: 'Close group', click: () => tabs.forEach((t) => this.close(t.id)) },
+    ]).popup({ window: this.win });
+  }
+
+  tabMenu(id) {
+    const tab = this.get(id);
+    if (!tab) return;
+    const others = this.browser.spaces.filter((s) => s.id !== tab.spaceId);
+    const visible = this.visibleIds().includes(id);
+    Menu.buildFromTemplate([
+      { label: tab.pinned ? 'Unpin' : 'Pin', click: () => { tab.pinned = !tab.pinned; this.changed(); } },
+      { label: 'Duplicate', enabled: !!tab.url, click: () => this.open({ url: tab.url, spaceId: tab.spaceId, after: id }) },
+      { label: 'Add to group', enabled: !tab.page, submenu: [
+        { label: 'New group', click: () => { const g = this.group(this.family(id)); if (g) this.sendFocused('editGroup', g); } },
+        ...this.groups.filter((g) => g.spaceId === tab.spaceId && g.id !== tab.group).map((g) => ({ label: g.name || 'Unnamed group', click: () => this.group([id], g.id) })),
+        ...(tab.group ? [{ type: 'separator' }, { label: 'Remove from group', click: () => { tab.group = null; this.changed(); } }] : []),
+      ] },
+      { label: 'Snooze until', enabled: !tab.page && !this.isPrivate, submenu: laterTimes().map(([label, at]) => ({ label: `${label}, ${sayWhen(at)}`, click: () => this.browser.snooze(this, id, at) })) },
+      { label: 'Split with current tab', enabled: id !== this.active && tab.spaceId === this.spaceId, click: () => this.toggleSplit(id) },
+      { label: tab.muted ? 'Unmute' : 'Mute', click: () => { tab.muted = !tab.muted; tab.view?.webContents.setAudioMuted(tab.muted); this.changed(); } },
+      { label: 'Put to sleep', enabled: !!tab.view && !tab.page && !visible, click: () => this.sleep(id) },
+      { type: 'separator' },
+      { label: 'Move to world', visible: !this.isPrivate && others.length > 0, submenu: others.map((s) => ({ label: s.name, click: () => this.move(id, null, s.id) })) },
+      { label: 'Move earlier', enabled: !!this.beside(id, -1), click: () => this.nudge(id, -1) },
+      { label: 'Move later', enabled: !!this.beside(id, 1), click: () => this.nudge(id, 1) },
+      { label: 'Copy address', enabled: !!tab.url, click: () => clipboard.writeText(this.browser.clean(tab.url)) },
+      { type: 'separator' },
+      { label: 'Close other tabs', click: () => this.inSpace(tab.spaceId).filter((t) => t.id !== id && !t.pinned).forEach((t) => this.close(t.id)) },
+      { label: 'Close', click: () => this.close(id) },
+    ]).popup({ window: this.win });
+  }
+
+  /** Everything the site panel shows about the current page. */
+  siteInfo() {
+    const t = this.current;
+    const url = readerSource(t.url) ?? t.url;
+    const prefs = this.browser.sites.get(url);
+    return {
+      url, host: hostOf(url), site: siteOf(url), secure: url.startsWith('https:'), on: this.browser.shields.activeFor(url),
+      master: this.browser.settings.get('shields.enabled'), blocked: Object.entries(t.blocked).sort((a, b) => b[1] - a[1]),
+      permissions: prefs.permissions ?? {}, stay: this.isPrivate ? null : this.browser.stay.has(url), css: prefs.css ?? '', zoom: prefs.zoom ?? 1,
+    };
+  }
+
+  serialize() {
+    return {
+      bounds: { ...this.win.getNormalBounds(), maximized: this.win.isMaximized() }, spaceId: this.spaceId, active: this.active, groups: this.groups, name: this.name,
+      tabs: this.tabs.filter((t) => t.page !== 'home' || t.id === this.active).map((t) => ({
+        id: t.id, spaceId: t.spaceId, url: readerSource(t.url) ?? t.url, title: t.title, icon: t.icon, pinned: t.pinned, page: t.page, openedBy: t.openedBy ?? null,
+        fromHome: t.fromHome, muted: t.muted, group: t.group, nav: t.page ? null : this.snapshot(t),
+      })),
+    };
+  }
+
+  devtools() { this.current?.view?.webContents.openDevTools({ mode: 'detach' }); }
+  viewSource() { if (/^https?:/.test(this.current?.url)) this.open({ url: `view-source:${this.current.url}`, after: this.active }); }
+  rename(name) { this.name = name; this.win.setTitle(name || 'Yggdrasil'); this.changed(); }
+
+  /** Moves the keyboard between the page, the toolbar and the tabs. */
+  nextPane(back) {
+    // Ask the page, not the interface: a Mac can say the interface isn't focused when it is.
+    const inPage = this.tabs.some((t) => t.view?.webContents.isFocused());
+    this.ui.webContents.focus();
+    this.send('pane', inPage ? (back ? 'side' : 'bar') : back ? 'back' : 'next');
+  }
+  external(url) { if (/^https?:/.test(url)) shell.openExternal(url); }
+  about() { this.show('settings'); this.send('section', 'about'); }
+}

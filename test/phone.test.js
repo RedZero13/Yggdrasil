@@ -1,0 +1,215 @@
+// The phone app's interface, with a stand-in for the Android code. The Android code has its own tests in android/.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { phone } from './fake-phone.js';
+import { keeper } from '../src/main/sync-server.js';
+import { qr } from '../src/shared/qr.js';
+import { newCode, pairing } from '../src/shared/sync.js';
+import { DANGERS_URL, LISTS } from '../src/shared/filter-lists.js';
+
+const AXE = fs.readFileSync(new URL('../node_modules/axe-core/axe.min.js', import.meta.url), 'utf8');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ygg-phone-'));
+const known = { own: '{"welcomed":true}' };
+const until = async (what, why) => { for (let i = 0; i < 150; i++) { if (await what()) return; await new Promise((r) => { setTimeout(r, 40); }); } throw new Error(`Timed out: ${why}`); };
+let k; let server; let url;
+before(async () => {
+  const answer = keeper(path.join(dir, 'kept'), {});
+  server = http.createServer((q, s) => { answer(q, s).catch(() => s.destroy()); });
+  await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  url = `http://127.0.0.1:${server.address().port}`;
+  k = await phone({ kept: { ...known } });
+});
+after(async () => { await k?.close(); server?.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+const type = async (who, text) => { await who.page.locator('.field, .pill .address').locator('visible=true').first().click(); await who.page.locator('form.address input').fill(text); await who.page.keyboard.press('Enter'); };
+const visit = async (who, at, title, more) => { await type(who, at); await who.arrive(at, title, more); };
+const shown = (who, text) => who.page.getByText(text).last().waitFor({ timeout: 3000 });
+
+/** Every rule for WCAG 2.2 A and AA that a machine can check. */
+async function audit(who, where) {
+  await who.page.waitForTimeout(300); // Panels fade in.
+  await who.page.evaluate(AXE);
+  const { violations } = await who.page.evaluate(() => globalThis.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] }));
+  assert.deepEqual(violations.map((v) => `${where}: ${v.id} ${v.nodes.slice(0, 3).map((n) => `${n.target} ${n.any[0]?.message ?? ''}`)}`), []);
+}
+
+test('typing an address or a search opens it, and history remembers', async () => {
+  await visit(k, 'https://tide.example/tables', 'Tide tables', { blocked: 3 });
+  assert.equal(k.last('open').url, 'https://tide.example/tables');
+  assert.match(await k.page.locator('.shield').getAttribute('aria-label'), /3 blocked/);
+  await type(k, 'how tides work');
+  await until(() => k.last('open').url.startsWith('https://duckduckgo.com/?q=how%20tides'), 'a search');
+  await k.page.locator('.pill .address').click();
+  await k.page.locator('form.address input').fill('tide tab');
+  await k.press(/^Tide tables/);
+  await until(() => k.last('open').url === 'https://tide.example/tables', 'history suggests it');
+});
+
+test('tabs open, switch, close and come back', async () => {
+  await k.arrive('https://tide.example/tables', 'Tide tables');
+  await k.press(/^Tabs/); await k.press('New tab');
+  await visit(k, 'https://second.example/', 'Second');
+  await k.press('Tabs, 2 open');
+  await k.press('Close Second');
+  await shown(k, 'Second was closed.');
+  await k.press('Undo');
+  assert.equal(await k.page.locator('.count').getAttribute('aria-label'), 'Tabs, 2 open');
+  await until(() => JSON.parse(k.kept.tabs ?? '{"tabs":[]}').tabs.length === 2, 'tabs are written down');
+});
+
+test('private tabs are never written down', async () => {
+  while (await k.page.locator('dialog[open]').count()) await k.say('back');
+  await k.press('Menu'); await k.press('New private tab');
+  await visit(k, 'https://secret.example/gift', 'Secret');
+  assert.equal(k.last('open').private, true);
+  await k.say('away');
+  await k.page.waitForTimeout(900);
+  assert.ok(!Object.entries(k.kept).some(([, v]) => v.includes('secret.example')), 'nothing kept mentions it');
+  await k.press(/^Tabs/); await k.press('Close all'); await k.page.getByRole('button', { name: 'Close all' }).last().click();
+  await until(() => k.last('clearPrivate'), 'its cookies are cleared');
+});
+
+test('the back gesture closes a panel, goes back, then leaves', async () => {
+  await visit(k, 'https://back.example/', 'Back', { back: true });
+  await k.press('Menu'); await k.say('back');
+  await until(async () => !(await k.page.locator('dialog[open]').count()), 'the menu closed');
+  k.told.length = 0;
+  await k.say('back');
+  await until(() => k.last('back'), 'the page went back');
+  await k.page.evaluate(() => {});
+});
+
+test('a page that fails says why, and http is a choice', async () => {
+  await type(k, 'https://old.example/');
+  const id = await k.opened('https://old.example/');
+  await k.say('failed', { id, url: 'https://old.example/', why: 'connect', http: 'http://old.example/' });
+  await shown(k, 'The site didn’t answer');
+  await audit(k, 'a failed page');
+  await k.press('Open without encryption');
+  await until(() => k.last('http-ok')?.url === 'http://old.example/', 'opened without');
+  await k.arrive('https://old.example/', 'Old');
+});
+
+test('questions from a page wait for an answer, and closing one means no', async () => {
+  const id = await k.opened('https://old.example/');
+  await k.say('ask', { what: 'camera', id, key: 'q1', host: 'old.example' });
+  await shown(k, 'Let old.example use your camera?');
+  await audit(k, 'a question');
+  await k.say('back');
+  await until(() => k.told.some((m) => m.do === 'answer' && m.key === 'q1' && m.say.yes === false), 'no');
+  await k.say('ask', { what: 'location', id, key: 'q2', host: 'old.example' });
+  await k.press('Allow');
+  await until(() => k.told.some((m) => m.key === 'q2' && m.say.yes === true), 'yes');
+  await k.say('ask', { what: 'camera', id: 'some-other-tab', key: 'q3', host: 'x.example' });
+  await until(() => k.told.some((m) => m.key === 'q3' && m.say === null), 'only the page in view may ask');
+});
+
+test('Shields can be turned off for one site', async () => {
+  await visit(k, 'https://www.shop.example.co.uk/', 'Shop');
+  await k.press(/^This site/); await k.page.getByRole('switch').click();
+  await until(() => k.last('wishes').off.includes('example.co.uk'), 'told the blocker');
+  await audit(k, 'this site');
+  await k.page.getByRole('switch').click(); await k.say('back');
+});
+
+test('every screen passes the accessibility rules, light and dark', async () => {
+  const saved = JSON.stringify({ bookmarks: [{ id: 'a', url: 'https://a.example/', title: 'A', at: 1, home: true }, { id: 'b', url: 'https://b.example/', title: 'B', at: 1, folder: 'Trips' }], later: [{ id: 'c', url: 'https://c.example/', title: 'C', at: 1 }], tasks: [{ id: 't', text: 'Late', due: 1000, done: false }, { id: 'u', text: 'Done', due: null, done: true }], note: 'x' });
+  await Promise.all([false, true].map(async (dark) => {
+    const p = await phone({ kept: { saved, history: JSON.stringify({ 'https://h.example/': { t: 'H', n: 1, at: Date.now() } }) }, dark });
+    try {
+      const at = (s) => `${dark ? 'dark' : 'light'} ${s}`;
+      await audit(p, at('welcome')); await p.press('Start browsing');
+      await audit(p, at('home')); await p.press('Remove sites'); await audit(p, at('home, removing')); await p.press('Done');
+      await p.press('Search or enter address'); await p.page.keyboard.type('a.ex'); await audit(p, at('address')); await p.say('back');
+      await p.press('Menu'); await audit(p, at('menu')); await p.press('Bookmarks, later and history');
+      for (const v of ['Bookmarks', 'Later', 'History']) { await p.page.locator('dialog').getByRole('button', { name: v, exact: true }).click(); await audit(p, at(v)); }
+      await p.say('back');
+      await p.press(/^Tabs/); await audit(p, at('tabs')); await p.press('Private'); await audit(p, at('private tabs')); await p.press('Other devices'); await audit(p, at('other devices')); await p.say('back');
+      await p.press('Menu'); await p.press('Settings'); await audit(p, at('settings'));
+      for (const s of ['Appearance', 'Search', 'Shields', 'Privacy', 'Reading mode', 'About']) { await p.press(s); await audit(p, at(s)); await p.say('back'); await p.page.waitForTimeout(60); }
+      await p.press(/^Sync/); await p.page.getByText('Type the code').click(); await audit(p, at('sync'));
+      assert.deepEqual(p.problems, []);
+    } finally { await p.close(); }
+  }));
+});
+
+test('nothing overflows on a small phone with large text', async () => {
+  const p = await phone({ kept: known, width: 320, height: 568 });
+  try {
+    await p.page.addStyleTag({ content: 'html{font-size:32px}' }).catch(() => p.page.evaluate(() => { document.documentElement.style.fontSize = '32px'; }));
+    const wide = () => p.page.evaluate(() => [...document.querySelectorAll('#home, #bar, dialog[open], dialog[open] .body')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className || e.id));
+    assert.deepEqual(await wide(), []);
+    await p.press('Menu'); assert.deepEqual(await wide(), []);
+    await p.press('Settings'); assert.deepEqual(await wide(), []);
+    for (const s of ['Appearance', 'Shields', 'Privacy']) { await p.press(s); assert.deepEqual(await wide(), [], s); await p.say('back'); await p.page.waitForTimeout(60); }
+    await p.press(/^Sync/); assert.deepEqual(await wide(), []);
+  } finally { await p.close(); }
+});
+
+test('two phones sync through a server, and a code can be scanned', async () => {
+  const [a, code] = [await phone({ kept: { ...known, saved: JSON.stringify({ bookmarks: [{ id: 'm', url: 'https://mine.example/', title: 'Mine', at: 5 }] }) } }), newCode()];
+  // A picture of the code, held in front of the second phone's camera.
+  const grid = qr(pairing(code, { url })); const cell = 8; const n = (grid.length + 8) * cell;
+  const [w, t] = [Math.max(640, n), Math.max(480, n)].map((x) => x + (x % 2));
+  const y = Buffer.alloc(w * t, 200);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) y[r * w + c] = grid[Math.floor(r / cell) - 4]?.[Math.floor(c / cell) - 4] ? 16 : 235;
+  const film = path.join(dir, 'code.y4m');
+  fs.writeFileSync(film, Buffer.concat([Buffer.from(`YUV4MPEG2 W${w} H${t} F10:1 Ip A1:1 C420jpeg\nFRAME\n`), y, Buffer.alloc((w * t) / 2, 128)]));
+  const b = await phone({ kept: { ...known }, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${film}`] });
+  try {
+    // The first starts by itself with only a server. The second would need its code, so both use one made here.
+    const { keysFrom, seal } = await import('../src/shared/sync.js');
+    const keys = await keysFrom(code);
+    await fetch(`${url}/${keys.id}`, { method: 'PUT', headers: { authorization: `Bearer ${keys.token}`, 'if-none-match': '*' }, body: await seal(keys.lock, { items: {} }) });
+    await a.press('Menu'); await a.press('Settings'); await a.press(/^Sync/); await a.page.getByText('Type the code').click();
+    await a.page.getByLabel('Code from your computer').fill('nonsense'); await a.press('Connect');
+    await shown(a, 'That code isn’t complete');
+    await a.page.getByLabel('Code from your computer').fill(code); await a.page.getByLabel('Server address').fill(url); await a.press('Connect');
+    await shown(a, 'This phone is now in sync.');
+    await audit(a, 'sync, running');
+    assert.ok(!JSON.stringify(a.kept).includes(code), 'the code is only kept locked');
+    await b.press('Menu'); await b.press('Settings'); await b.press(/^Sync/); await b.press('Scan code');
+    await shown(b, 'This phone is now in sync.');
+    await until(() => JSON.parse(b.kept.saved ?? '{"bookmarks":[]}').bookmarks.some((x) => x.url === 'https://mine.example/'), 'the bookmark arrived');
+    assert.deepEqual([...a.problems, ...b.problems], []);
+  } finally { await a.close(); await b.close(); }
+});
+
+test('a sync link from elsewhere is asked about first', async () => {
+  while (await k.page.locator('dialog[open]').count()) { await k.say('back'); await k.page.waitForTimeout(50); }
+  await k.say('asked', { text: pairing(newCode(), { url }) });
+  await shown(k, 'Join these devices?');
+  await k.press('Cancel');
+});
+
+test('a dangerous site is stopped, and can still be opened on purpose', async () => {
+  while (await k.page.locator('dialog[open]').count()) { await k.say('back'); await k.page.waitForTimeout(50); }
+  const id = k.told.filter((m) => m.do === 'open' || m.do === 'show').at(-1)?.id ?? 1;
+  await k.say('failed', { id, url: 'https://login.evil.example/', why: 'danger', http: '', listed: 'evil.example' });
+  await shown(k, 'This site is dangerous');
+  await audit(k, 'danger');
+  await k.page.getByText('Why am I seeing this?').click();
+  await k.press('Open it anyway');
+  await until(() => k.told.some((m) => m.do === 'danger-ok' && m.url === 'https://login.evil.example/'), 'the app was told');
+});
+
+test('the Android code uses the same filter lists as the desktop', () => {
+  const source = fs.readFileSync(new URL('../android/app/src/main/kotlin/world/terratalesmedia/yggdrasil/Shields.kt', import.meta.url), 'utf8');
+  const base = /val P = "([^"]+)"/.exec(source)[1];
+  for (const [group, { urls }] of Object.entries(LISTS)) {
+    const line = source.split('\n').find((l) => l.trim().startsWith(`"${group}" to`));
+    const named = [...[...line.matchAll(/"(https:[^"]+)"/g)].map((m) => m[1]), ...[...line.matchAll(/"\$P\/([^"]+)"/g)].map((m) => `${base}/${m[1]}`), ...[...(/ublock\(([^)]*)\)/.exec(line)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => `${base}/ublock-origin/${m[1]}.txt`)];
+    assert.deepEqual(named.sort(), [...urls].sort(), group);
+  }
+});
+
+test('the Android code uses the same list of dangerous sites', () => {
+  const source = fs.readFileSync(new URL('../android/app/src/main/kotlin/world/terratalesmedia/yggdrasil/Dangers.kt', import.meta.url), 'utf8');
+  assert.ok(source.includes(`"${DANGERS_URL}"`));
+});
+
+test('nothing went wrong along the way', () => assert.deepEqual(k.problems, []));

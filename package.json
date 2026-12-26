@@ -1,0 +1,116 @@
+{
+  "name": "yggdrasil",
+  "productName": "Yggdrasil",
+  "version": "0.4.0",
+  "description": "Yggdrasil, connecting to the worlds. A private, efficient Chromium browser with a command centre for a home screen.",
+  "license": "MPL-2.0",
+  "type": "module",
+  "main": "src/main/index.js",
+  "dependencies": {
+    "@browsermt/bergamot-translator": "^0.4.9",
+    "@ghostery/adblocker": "^2.20.3",
+    "@mozilla/readability": "^0.6.0",
+    "electron-chrome-extensions": "4.10.0",
+    "electron-updater": "^6.8.11",
+    "tldts": "^7.6.10"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.1",
+    "axe-core": "^4.14.1",
+    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "jsqr": "^1.4.0",
+    "lucide-static": "^1.96.0",
+    "playwright-core": "^1.66.1"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "npm run test:unit && node --test --test-concurrency=2 --test-timeout=300000 \"test/e2e-*.test.js\"",
+    "test:unit": "node --test test/unit.test.js test/passwords.test.js test/extensions.test.js test/shared.test.js test/import.test.js test/webapps.test.js test/sync.test.js test/dnr.test.js test/languages.test.js",
+    "lint": "eslint .",
+    "smoke": "node scripts/smoke.mjs",
+    "filters": "node scripts/update-filters.mjs",
+    "icons": "node scripts/icons.mjs",
+    "dist": "install-electron && electron-builder"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "build": {
+    "appId": "world.terratalesmedia.yggdrasil",
+    "files": [
+      "src/**",
+      "!src/phone/**",
+      "resources/filters/**",
+      "resources/engines.json",
+      "resources/languages.json",
+      "resources/spelling/**",
+      "resources/icon.png",
+      "package.json",
+      "LICENSE"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "resources"
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "protocols": [
+      {
+        "name": "Web address",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network;WebBrowser",
+      "icon": "resources/icon.png",
+      "maintainer": "Terratales Media Entertainment <hello@terratalesmedia.world>"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "resources/icon.png",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Websites you allow can use the microphone.",
+        "NSCameraUsageDescription": "Websites you allow can use the camera.",
+        "NSLocalNetworkUsageDescription": "Sync can reach your other devices on this network, and you can open pages on it."
+      },
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "resources/icon.png"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "afterPack": "scripts/pack-hooks.cjs",
+    "afterSign": "scripts/pack-hooks.cjs",
+    "copyright": "Copyright © 2026 Terratales Media Entertainment Private Limited"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
+  },
+  "homepage": "https://terratalesmedia.world/",
+  "author": {
+    "name": "Terratales Media Entertainment Private Limited",
+    "email": "hello@terratalesmedia.world",
+    "url": "https://terratalesmedia.world/"
+  }
+}

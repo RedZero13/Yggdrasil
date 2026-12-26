@@ -1,0 +1,12 @@
+<resources>
+    <color name="deep">#0E2A22</color>
+    <style name="Yggdrasil" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/deep</item>
+        <item name="android:colorAccent">#8FD3B6</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

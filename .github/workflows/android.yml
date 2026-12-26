@@ -1,0 +1,68 @@
+# The phone app: its interface, its own blocker, and the finished app on a real Android system.
+name: Android
+on:
+  push:
+    paths: ['android/**', 'src/phone/**', 'src/shared/**', 'src/ui/tokens.css', 'src/ui/dom.js', 'src/ui/icons.js', 'resources/filters/**', 'test/*phone*', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: { group: 'android-${{ github.ref }}', cancel-in-progress: true }
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm }
+      - run: git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+      - run: npm ci --ignore-scripts
+      - run: node --test test/phone.test.js
+      - run: mkdir -p android/app/build && node scripts/phone-corpus.mjs
+      - run: JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug assembleRelease
+        working-directory: android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: apk, path: 'android/app/build/outputs/apk/*/*.apk', retention-days: 14 }
+  device:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: apk, path: apk }
+      - name: Start Android
+        timeout-minutes: 10
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" # Its maker and its runner otherwise look in different places.
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          image='system-images;android-36;default;x86_64'
+          (yes || true) | sdkmanager --install emulator platform-tools "$image" | grep -v '%' || true
+          echo no | avdmanager create avd -n phone -k "$image" -d pixel_7
+          nohup emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -40 emulator.log; adb devices; exit 1; }
+          # A phone that has just started is busy with itself, and says so in boxes over whatever is open.
+          adb shell settings put global hide_error_dialogs 1
+          for i in $(seq 40); do load=$(adb shell cat /proc/loadavg | cut -d. -f1); echo "Load $load"; [ "$load" -lt 4 ] && break; sleep 6; done
+          adb shell top -b -n 1 -m 8 | tail -10
+      # The build people get. Android runs a debug build many times slower, and this image lets either be looked into.
+      - run: |
+          app=world.terratalesmedia.yggdrasil
+          adb install apk/release/app-release.apk
+          adb shell cmd package compile -m speed-profile -f $app
+          adb shell getprop ro.build.type
+      - run: node test/phone-device.mjs shots
+      - if: always()
+        run: sudo apt-get install -qq -y imagemagick > /dev/null 2>&1; montage $(ls shots/*.png | sort -V) -tile 5x -geometry 330x+6+6 -quality 72 sheet.jpg && echo SHEET && base64 -w 0 sheet.jpg && echo && echo SHEETEND
+      - if: always()
+        run: adb logcat -d > shots/log.txt || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: shots, path: shots, retention-days: 14 }

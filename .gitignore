@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.standard/
+test-results/
+.DS_Store
+suite/
+
+# The phone app
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/local.properties
+*.jks
