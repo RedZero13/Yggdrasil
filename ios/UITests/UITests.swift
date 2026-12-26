@@ -73,18 +73,33 @@ final class UITests: XCTestCase {
         see(says("Paragraph 1"))
         web.buttons["Menu"].tap()
         see(web.buttons["Reading mode"]).tap()
-        sleep(2)
+        see(says("min read"), "reading mode")
         look("7 reading")
         web.buttons["Menu"].tap()
         see(web.buttons["Leave reading mode"])
         web.buttons["Settings"].firstMatch.tap()
         see(web.buttons["Shields"])
         look("8 settings")
+        web.buttons["Close"].firstMatch.tap()
+        see(web.buttons["Menu"]).tap()
+        see(web.buttons["Leave reading mode"]).tap()
+        see(says("Paragraph 1"))
+        XCTAssertTrue(says("min read").waitForNonExistence(timeout: 20))
+
+        // An app that came with the browser opens over a page that was there, loads its files and is answered. Then the page again.
+        go("http://localhost:8123/other")
+        see(says("The other page"))
+        web.buttons["Home"].firstMatch.tap()
+        see(web.buttons["Try"]).tap()
+        see(says("Answer:"), "the app was answered")
+        look("9 app")
+        go("http://localhost:8123/long")
+        see(says("Paragraph 1"))
 
         // It all comes back.
         app.terminate()
         app.launch()
         see(says("Paragraph 1"), "the tab from before", 60)
-        look("9 again")
+        look("A again")
     }
 }

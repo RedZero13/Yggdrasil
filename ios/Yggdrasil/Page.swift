@@ -12,6 +12,8 @@ final class Page: NSObject {
     /// Whether it shows an app that came with the browser. Only those can load their files or talk to the interface.
     private(set) var trusted = false
     private var bridged = false
+    /// Where the interface last sent it. WebKit's own idea of the address can still be the page before when it asks whether to go.
+    private var asked = ""
     private var isDesktop = UIDevice.current.userInterfaceIdiom == .pad
     private var wentHttps: String?
     private var insecureOk = Set<String>()
@@ -128,7 +130,7 @@ final class Page: NSObject {
 
     func go(_ to: String) {
         guard let u = Address.inside(to), !stopped(to) else { return }
-        url = to
+        url = to; asked = to
         trusted = u.scheme == "ygg" && u.host?.hasSuffix(Address.apps) == true
         var r = URLRequest(url: u)
         if u.scheme != "ygg" { r.setValue("1", forHTTPHeaderField: "Sec-GPC"); r.setValue("1", forHTTPHeaderField: "DNT") }
@@ -141,7 +143,7 @@ final class Page: NSObject {
     /// What it was showing, how it got there, and where on the page.
     func save() -> (url: String, state: Any?) { (url, view.interactionState) }
     func restore(_ kept: (url: String, state: Any?)) {
-        url = kept.url
+        url = kept.url; asked = url
         trusted = Sites.hostOf(url).hasSuffix(Address.apps)
         if let s = kept.state { view.interactionState = s } else { go(url) }
     }
@@ -182,8 +184,9 @@ extension Page: WKNavigationDelegate {
         if a.shouldPerformDownload { done(.download, p); return }
         if scheme == "ygg" {
             // Nobody else's page may open ours. Going there is only ever asked for by the interface, or an app of ours.
-            let known = Address.outside(u) == url || a.navigationType == .backForward || a.navigationType == .reload
-            guard main ? known || (trusted && u.host == v.url?.host) : trusted else { done(.cancel, p); return }
+            let known = Address.outside(u) == asked || a.navigationType == .backForward || a.navigationType == .reload
+            guard main ? known || (trusted && u.host == v.url?.host) : trusted else { done(.cancel, p); DispatchQueue.main.async { [weak self] in self?.state() }; return }
+            if main { url = Address.outside(u) }
             if main { trusted = u.host?.hasSuffix(Address.apps) == true; arm(u.host ?? "") }
             done(.allow, p); return
         }
@@ -201,7 +204,7 @@ extension Page: WKNavigationDelegate {
         if plain, scheme == "http", home.wishes["https"] as? Bool ?? true, !Sites.isLocal(host), !insecureOk.contains(host), u.port == nil { done(.cancel, p); wentHttps = to; go("https" + to.dropFirst(4)); return }
         if plain, let clean = home.clean(to) { done(.cancel, p); go(clean); return }
         trusted = false
-        url = to
+        url = to; asked = ""
         shields.whenRead { [self] in arm(host); done(stay, p) }
     }
     func webView(_ v: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler done: @escaping (WKNavigationResponsePolicy) -> Void) {

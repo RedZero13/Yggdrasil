@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts
-      - run: node scripts/ios.mjs
+      - run: YGG_SUITE="$PWD/test/fixtures/phone-suite" node scripts/ios.mjs # With a stand-in app, to try how bundled ones open.
       - name: Tests on a simulator
         env: { DEVICE: '${{ matrix.device }}' }
         run: |
