@@ -1,6 +1,7 @@
 // Out of sight. Listens to a tab or the microphone for captions and dictation, and films a tab for a television.
 const { helper } = window;
 const running = new Map(); // id → stop
+const waiting = new Map(); // id → start
 
 const quiet = (stream) => () => { for (const t of stream.getTracks()) t.stop(); };
 
@@ -28,7 +29,7 @@ async function picture(what) {
   try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
 }
 
-async function film(id, { width, height, rate, bits }) {
+async function film(id, { width, height, rate, bits, wait }) {
   const from = await picture({ video: { frameRate: { max: rate }, width: { max: width }, height: { max: height } }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   // A television gives up on a film without a sound track, and the recorder waits for ever for a track that sends nothing,
   // as a computer's does while it's quiet. So whatever sound there is goes over a steady silence.
@@ -45,15 +46,15 @@ async function film(id, { width, height, rate, bits }) {
   const end = () => { stop(id); helper.send('over', { id }); };
   recorder.onerror = end;
   from.getVideoTracks()[0].onended = end;
-  recorder.start(250);
   running.set(id, () => { if (recorder.state !== 'inactive') recorder.stop(); quiet(from)(); ctx.close(); });
+  if (wait) waiting.set(id, () => recorder.start(250)); else recorder.start(250);
 }
 
-function stop(id) { const end = running.get(id); running.delete(id); end?.(); }
+function stop(id) { const end = running.get(id); running.delete(id); waiting.delete(id); end?.(); }
 
 window.studio = {
   listen: (id, source) => listen(id, source).then(() => true, (err) => { stop(id); return err.name === 'NotAllowedError' ? 'refused' : err.name === 'NotFoundError' ? 'none' : String(err.message); }),
   film: (id, look) => film(id, look).then(() => true, (err) => { stop(id); return String(err.message); }),
 };
-helper.on((m) => { if (m.stop) stop(m.stop); });
+helper.on((m) => { if (m.stop) stop(m.stop); if (m.begin) { waiting.get(m.begin)?.(); waiting.delete(m.begin); } });
 helper.send('ready');

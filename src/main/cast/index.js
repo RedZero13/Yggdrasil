@@ -61,14 +61,16 @@ export class Cast {
       if (mine.over) return;
       mine.over = true;
       mine.server?.close();
+      mine.drop?.();
       if (this.now === mine) { this.now = null; this.tell(); if (why) win.send('notice', { text: why }); }
     };
     mine.end = over;
     try {
       const host = await facing(device.address, device.port ?? (Number(new URL(device.control).port) || 80));
-      const from = what === 'video' ? source(video.url, (url, o) => tab.view.webContents.session.fetch(url, o)) : { film: await this.film(what, tab), type: 'video/webm' };
+      const from = what === 'video' ? source(video.url, (url, o) => tab.view.webContents.session.fetch(url, o)) : { ...await this.film(what, tab), type: 'video/webm' };
       if (!from.direct) mine.server = await serve(from, device.address);
-      if (mine.over) { mine.server?.close(); return; }
+      mine.drop = from.drop;
+      if (mine.over) { mine.server?.close(); mine.drop?.(); return; }
       const player = device.kind === 'cast' ? new Chromecast(device) : new Renderer(device, this.fetch);
       mine.player = player;
       player.on('state', (s) => { mine.state = { ...s }; this.tell(); });
@@ -87,18 +89,31 @@ export class Cast {
 
   /** How the server gets a live picture, once for each time the television asks. */
   async film(what, tab) {
-    let wanted;
+    const take = (from, look, film) => this.studio.take('film', from, { ...LOOK, ...look }, { film, over: () => this.stop() });
+    const live = (from) => async (send) => { const id = await take(from, {}, send); return () => this.studio.stop(id); };
     if (what === 'screen') {
       if (process.platform === 'darwin' && ['denied', 'restricted'].includes(systemPreferences.getMediaAccessStatus('screen'))) throw new Error('screen');
       const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).catch(() => []);
       if (!sources.length) throw new Error('screen');
-      wanted = { source: sources[0] };
-    } else wanted = tab.view.webContents.mainFrame;
-    return async (send) => {
-      const go = (from) => this.studio.take('film', from, LOOK, { film: send, over: () => this.stop() });
-      const id = await go(wanted).catch((err) => { if (wanted.source) return go({ ...wanted, silent: true }); throw err; });
-      return () => this.studio.stop(id);
-    };
+      // The system may ask something first, and a television gives up waiting. So the picture is there before it's told to play.
+      const [source] = sources;
+      let to = null;
+      let silent = false;
+      const hold = () => take({ source, silent }, { wait: true }, (part) => to(part));
+      const id = await hold().catch(() => { silent = true; return hold(); }).catch(() => { throw new Error('screen'); });
+      let held = true;
+      return {
+        film: (send) => {
+          if (!held) return live({ source, silent })(send);
+          held = false;
+          to = send;
+          this.studio.begin(id);
+          return () => this.studio.stop(id);
+        },
+        drop: () => { if (held) this.studio.stop(id); held = false; },
+      };
+    }
+    return { film: live(tab.view.webContents.mainFrame) };
   }
 
   // ── While it plays ──

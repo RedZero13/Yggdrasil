@@ -51,7 +51,7 @@ export async function askReader(wc, what, arg) {
   const source = readerSource(wc.getURL());
   if (!source) return null;
   const answer = await wc.executeJavaScriptInIsolatedWorld(998, [{ code: `globalThis.yggReading?.${what}(${JSON.stringify(arg) ?? ''})` }]).catch(() => null);
-  if (what === 'place' && answer !== null) { places.delete(source); places.set(source, answer); if (places.size > 200) places.delete(places.keys().next().value); }
+  if (what === 'place' && typeof answer === 'number') { places.delete(source); places.set(source, answer); if (places.size > 200) places.delete(places.keys().next().value); }
   return answer;
 }
 

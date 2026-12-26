@@ -59,6 +59,8 @@ export class Studio {
     this.turn = mine.catch(() => {});
     return mine;
   }
+  /** Starts one that was taken with `wait`. */
+  begin(id) { this.view.webContents.send('helper', { begin: id }); }
   stop(id) {
     if (!this.takers.delete(id)) return;
     if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.send('helper', { stop: id });

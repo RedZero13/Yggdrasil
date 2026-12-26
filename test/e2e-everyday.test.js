@@ -143,10 +143,12 @@ test('spelling is checked here, and nothing is fetched for English', async () =>
   await k.main(() => { const w = globalThis.yggBrowser.lastWindow; w.pageMenu = (_t, p) => { globalThis.menu = p; }; w.current.view.webContents.focus(); });
   for (const c of 'helllo there ') await k.main((_e, x) => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: x }); }, c);
   await until(async () => (await k.page('document.querySelector("textarea").value')) === 'helllo there ', 'the words');
+  const space = () => k.main(() => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: ' ' }); });
   await new Promise((r) => { setTimeout(r, 1200); }); // Words are checked once the typing pauses.
   const word = await until(async () => {
     await k.main(() => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, button: 'right', clickCount: 1, x: 70, y: 35 }); });
     await new Promise((r) => { setTimeout(r, 300); });
+    await space(); // A Mac's own checker may still be starting. Typing on has it look again.
     return k.main(() => globalThis.menu?.misspelledWord && { word: globalThis.menu.misspelledWord, better: globalThis.menu.dictionarySuggestions });
   }, 'a marked word', 15_000);
   assert.equal(word.word, 'helllo');

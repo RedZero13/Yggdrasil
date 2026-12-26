@@ -43,6 +43,20 @@ test('a long read opens where it was left', async () => {
   await until(async () => !(await k.current()).reader);
 });
 
+test('asking for the place before the page is ready doesn’t forget it', async () => {
+  await k.call('command', 'page.reader');
+  await until(async () => (await k.current()).reader && await read('!!globalThis.yggReading'));
+  await read('globalThis.kept = yggReading; globalThis.yggReading = undefined; 1');
+  await k.call('readerDo', 'place');
+  await k.call('command', 'page.reader');
+  await until(async () => !(await k.current()).reader && !(await k.current()).loading);
+  await k.call('command', 'page.reader');
+  await until(async () => (await k.current()).reader);
+  await until(() => read('scrollY > 200'), 'restored place');
+  await k.call('command', 'page.reader');
+  await until(async () => !(await k.current()).reader);
+});
+
 test('reading mode can sit beside the page', async () => {
   await k.call('set', 'reader.beside', true);
   await k.go('http://news.test/long');

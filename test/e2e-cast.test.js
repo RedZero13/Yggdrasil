@@ -127,7 +127,8 @@ test('a television without a Chromecast plays videos, and a closed list stops lo
   if (await k.main(({ systemPreferences }) => process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') !== 'granted')) await k.ui.getByText('isn’t allowed to record the screen').waitFor();
   else {
     await until(() => tv.cast.played.length > before, 'the screen', 8000);
-    assert.ok(tv.cast.played.at(-1).body.length > 5000);
+    const { body } = tv.cast.played.at(-1);
+    assert.ok(body.length > 5000 && body.includes('V_VP8') && body.includes('A_OPUS'), `${body.length} bytes: ${body.subarray(0, 400).toString('latin1')}`);
     await row().getByRole('button', { name: 'Stop casting' }).click();
   }
   await k.call('set', 'cast.on', false);

@@ -188,6 +188,7 @@ export class Window {
       if (!tab.held && !tab.error) tab.win.browser.translate.look(tab, this).catch(() => { /* The page has gone. */ });
     });
     wc.on('did-fail-load', (_e, code, reason, url, main) => {
+      if (main && code === -20 && !tab.error && !tab.held && tab.url !== url && wc.getURL() === url && wc.navigationHistory.canGoBack()) { wc.navigationHistory.goBack(); return; } // Stopped, and left before the stop had landed.
       if (!main || code === -3 || code === -20) return; // Cancelled by the user, a focus session or a warning.
       if (tab.upgradedFrom && url.startsWith('https:')) set({ error: { kind: 'insecure', url: tab.upgradedFrom, host: hostOf(url) } });
       else set({ error: { kind: code <= -200 && code > -300 ? 'certificate' : 'failed', url, host: hostOf(url), reason, local: isLocalHost(hostOf(url)) } });
@@ -897,7 +898,11 @@ export class Window {
   hung(tab) {
     const wc = tab.view?.webContents;
     if (!wc || tab.error) return;
-    this.ask({ tab, what: 'hung', host: hostOf(tab.url), text: 'isn’t responding.', once: true, yes: 'Stop the page', no: 'Wait', reply: (stop) => { if (stop && !wc.isDestroyed()) wc.forcefullyCrashRenderer(); } });
+    this.ask({ tab, what: 'hung', host: hostOf(tab.url), text: 'isn’t responding.', once: true, yes: 'Stop the page', no: 'Wait', reply: (stop) => {
+      if (!stop || wc.isDestroyed()) return;
+      // Ended, not crashed: a system that writes a report of each crash holds on to the page until that's done.
+      try { process.kill(wc.getOSProcessId() || NaN, 'SIGKILL'); } catch { wc.forcefullyCrashRenderer(); }
+    } });
   }
   unhung(tab) {
     if (!this.asks.some((a) => a.tab === tab && a.what === 'hung')) return;

@@ -53,7 +53,7 @@ test('it changes at once, there and back', async () => {
   await k.call('set', 'look.language', 'hi');
   await until(async () => (await k.ui.locator('html').getAttribute('lang')) === 'hi', 'Hindi');
   await k.ui.getByRole('heading', { name: 'सेटिंग', exact: true }).waitFor();
-  await k.call('set', 'look.language', 'en');
+  await k.call('set', 'look.language', 'en').catch(() => { /* English is what's written, so the interface opens afresh, perhaps before it's answered. */ });
   await k.ui.getByRole('heading', { name: 'Settings', exact: true }).waitFor({ timeout: 15_000 });
   assert.deepEqual(k.problems, []);
 });

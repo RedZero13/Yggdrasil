@@ -52,6 +52,18 @@ test('a dangerous site is stopped before anything is sent, with a way back', asy
   await until(async () => (await k.page('document.title')) === 'fine', 'the page to be drawn again');
 });
 
+test('going back at once doesn’t leave an empty page', async () => {
+  for (let i = 0; i < 6; i++) {
+    await k.main(() => new Promise((done) => { // Back the moment the warning is there, before the stopped page has landed.
+      const w = globalThis.yggBrowser.lastWindow; const { warn } = w;
+      w.warn = (...a) => { delete w.warn; warn.apply(w, a); w.back().then(() => done(true)); };
+      w.current.view.webContents.executeJavaScript('document.querySelector("#link").click(); 1').catch(() => {});
+    }));
+    await wait(300);
+    await until(async () => { const t = await k.current(); return !t.error && !t.loading && t.url === 'http://fine.test/' && (await k.page('document.title')) === 'fine'; }, `the page before, ${i}`);
+  }
+});
+
 test('a redirect to one is stopped too, and it can be opened on purpose', async () => {
   await k.call('go', 'http://hop.test/');
   await stopped();
