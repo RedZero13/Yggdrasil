@@ -1,4 +1,4 @@
-import { h, icon, iconButton, favicon, reconcile, hostname } from './dom.js';
+import { h, icon, iconButton, favicon, reconcile, hostname, count } from './dom.js';
 import { app, call } from './state.js';
 import { commandField, GLYPH } from './bar.js';
 import { home, homeParts } from './home.js';
@@ -12,6 +12,9 @@ import { mainMenu, MAIN } from './menu.js';
 import { updatesPage, EVERY, WHEN, pick } from './updates.js';
 import { managerPage } from './manager.js';
 import { reader as readAloud } from './speak.js';
+import { listening } from './listen.js';
+import { accountPicker, passkeyDialog } from './passkey.js';
+import { castDialog, castRow } from './cast.js';
 import { readingRow } from './reading.js';
 import { outline } from '/shared/branches.js';
 import { BAR_BUTTONS } from '/shared/settings.js';
@@ -79,17 +82,42 @@ side.append(h('div.grab', { 'aria-hidden': 'true', onpointerdown(e) {
 const folded = new Set(); // Tabs whose branches are tucked away.
 const TAB_GLYPH = { home: 'house', settings: 'settings', library: 'library', updates: 'bell', notes: 'notebook-pen', manager: 'gauge' };
 
+// Several tabs at once. Command- or Control-click adds one, Shift-click takes everything up to it; both work with Enter too.
+const picked = () => app.state.picked;
+const choose = (ids) => { if (ids.length || picked().length) call('pick', ids); };
+const these = (id) => (picked().includes(id) ? picked() : [id]).join(); // What a drag that starts on this tab carries.
+let from = null; // Where a Shift-click starts counting
+function press(e, id) {
+  const mod = ygg.mac ? e.metaKey : e.ctrlKey;
+  const now = picked().length ? picked() : [app.state.active];
+  if (e.shiftKey) {
+    const row = [...side.querySelectorAll('.tab')].map((el) => el.dataset.key);
+    const [a, b] = [Math.max(0, row.indexOf(from ?? app.state.active)), row.indexOf(id)].sort((x, y) => x - y);
+    choose([...new Set([...(mod ? now : []), ...row.slice(a, b + 1)])]);
+  } else if (mod) {
+    const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+    from = next.length > 1 ? id : null;
+    choose(next);
+  } else { from = null; call('activate', id); }
+}
+const pickedText = h('span.title', { role: 'status' });
+const picks = h('div.picks', { role: 'group', 'aria-label': 'Selected tabs', hidden: true }, pickedText,
+  iconButton('folder-plus', 'Group the selected tabs', () => call('tabsDo', 'group')), iconButton('bookmark', 'Bookmark the selected tabs', () => call('tabsDo', 'bookmark')),
+  iconButton('trash-2', 'Close the selected tabs', () => call('tabsDo', 'close')), iconButton('x', 'Clear the selection', () => choose([])));
+tabs.after(picks);
+side.addEventListener('keydown', (e) => { if (e.key === 'Escape' && picked().length) { e.stopPropagation(); choose([]); } });
+
 function makeTab({ id }) {
   const el = h('div.tab', {
     draggable: 'true',
-    oncontextmenu: (e) => { e.preventDefault(); call('tabMenu', id); },
+    oncontextmenu: (e) => { e.preventDefault(); if (!picked().includes(id)) choose([]); call('tabMenu', id); },
     onauxclick: (e) => { if (e.button === 1) call('close', id); },
-    ondragstart: (e) => { e.dataTransfer.setData('text/ygg-tab', id); e.dataTransfer.effectAllowed = 'move'; },
-    ondragend: (e) => { if (e.dataTransfer.dropEffect === 'none') call('tearOff', id, e.screenX, e.screenY); },
+    ondragstart: (e) => { e.dataTransfer.setData('text/ygg-tab', these(id)); e.dataTransfer.effectAllowed = 'move'; },
+    ondragend: (e) => { if (e.dataTransfer.dropEffect === 'none') call('tearOff', these(id), e.screenX, e.screenY); },
     ondragover: (e) => { if (e.dataTransfer.types.includes('text/ygg-tab')) { e.preventDefault(); el.classList.add('over'); } },
     ondragleave: () => el.classList.remove('over'),
     ondrop: (e) => { e.preventDefault(); e.stopPropagation(); el.classList.remove('over'); call('move', e.dataTransfer.getData('text/ygg-tab'), id); },
-  }, h('span.limbs', { 'aria-hidden': 'true' }), h('button.body', { onclick: () => call('activate', id) }, h('span.glyph'), h('span.title')), h('span.sound'),
+  }, h('span.limbs', { 'aria-hidden': 'true' }), h('button.body', { onclick: (e) => press(e, id), onkeydown: (e) => { if (e.key === 'Enter' && (ygg.mac ? e.metaKey : e.ctrlKey)) { e.preventDefault(); press(e, id); } } }, h('span.glyph'), h('span.title')), h('span.sound'),
     h('button.fold', { onclick: () => { if (folded.has(id)) folded.delete(id); else folded.add(id); drawSide(); } }, h('span.num'), icon('chevron-down', 14)), iconButton('x', 'Close tab', () => call('close', id), { class: 'close' }));
   return el;
 }
@@ -124,6 +152,9 @@ function drawTab(el, t) {
   const body = el.querySelector('.body');
   body.toggleAttribute('aria-current', active);
   if (active) body.setAttribute('aria-current', 'page');
+  const several = picked().length > 0;
+  el.classList.toggle('picked', picked().includes(t.id));
+  if (several) body.setAttribute('aria-pressed', String(picked().includes(t.id))); else body.removeAttribute('aria-pressed');
   body.title = `${t.title}${t.asleep && !t.page ? ' (asleep)' : ''}`;
   el.querySelector('.title').setAttribute('translate', t.page ? 'yes' : 'no'); // What a site calls itself stays as it is.
   el.querySelector('.title').textContent = t.title;
@@ -170,6 +201,9 @@ function drawSide() {
     fold.setAttribute('aria-label', `${shut ? 'Show' : 'Hide'} ${r.count === 1 ? 'the page' : `the ${r.count} pages`} opened from ${r.tab.title}`);
     fold.firstChild.textContent = shut ? r.count : '';
   });
+  picks.hidden = !picked().length;
+  const many = picked().length ? `${count(picked().length, 'tab')} selected` : '';
+  if (pickedText.textContent !== many) pickedText.textContent = many;
   spaces.hidden = app.state.spaces.length < 2;
   reconcile(spaces, app.state.spaces, (s) => s.id, (s) => h('button.dot-button', {
     onclick: () => call('space', s.id),
@@ -231,10 +265,10 @@ function drawBar() {
   mark.disabled = !web;
   mark.setAttribute('aria-pressed', String(t.saved));
   mark.setAttribute('aria-label', t.saved ? 'Remove bookmark' : 'Bookmark this page');
-  const pressed = { split: app.state.visible.length > 1, watch: t.watched, reader: t.reader, focus: !!app.state.focus, speak: speaker.on };
+  const pressed = { split: app.state.visible.length > 1, watch: t.watched, reader: t.reader, focus: !!app.state.focus, speak: speaker.on, captions: app.state.captions, dictate: listener.kind === 'type', cast: tv.on };
   chosen.hidden = !!app.state.webapp;
   mark.hidden = mark.hidden || !!app.state.webapp;
-  const forPages = new Set(['watch', 'reader', 'speak', 'later', 'capture', 'snooze', 'devtools']);
+  const forPages = new Set(['watch', 'reader', 'speak', 'captions', 'later', 'capture', 'snooze', 'devtools']);
   reconcile(chosen, app.settings['bar.items'].map((id) => BAR_BUTTONS.find((b) => b[0] === id)).filter(Boolean), (b) => b[0], ([, cmd, glyph, label]) => iconButton(glyph, label, command(cmd)), (el, [id]) => {
     if (id in pressed) el.setAttribute('aria-pressed', String(!!pressed[id]));
     el.disabled = forPages.has(id) && !web;
@@ -314,6 +348,8 @@ function say(n) {
 // ── Strip: questions and find, which push the page down instead of covering it ──
 
 let finding = false;
+const listener = listening();
+const tv = castRow();
 const speaker = readAloud({ changed: () => { drawStrip(); drawBar(); }, say, spoken: (text) => { if (current()?.reader) call('readerDo', 'spoken', text); } });
 const reading = readingRow((id) => call('command', id));
 const found = h('span.num', { role: 'status' });
@@ -334,10 +370,12 @@ function stopFind() { finding = false; found.textContent = ''; call('find', '');
 function drawStrip() {
   const asks = app.state.asks.filter((a) => app.state.visible.includes(a.tabId));
   const offers = app.state.offers.filter((o) => app.state.visible.includes(o.tabId));
-  const items = [...asks, ...offers, ...(current()?.reader ? [{ id: 'reading' }] : []), ...(speaker.on ? [{ id: 'speak' }] : []), ...(finding && !current()?.page ? [{ id: 'find' }] : [])];
+  const items = [...asks, ...offers, ...(current()?.reader ? [{ id: 'reading' }] : []), ...(speaker.on ? [{ id: 'speak' }] : []), ...(listener.on ? [{ id: 'listen' }] : []), ...(tv.on ? [{ id: 'tv' }] : []), ...(finding && !current()?.page ? [{ id: 'find' }] : [])];
   reconcile(strip, items, (a) => a.id, (a) => {
     if (a.id === 'find') return findRow;
     if (a.id === 'speak') return speaker.row;
+    if (a.id === 'listen') return listener.row;
+    if (a.id === 'tv') return tv.row;
     if (a.id === 'reading') return reading.row;
     if (a.verdict) return offerRow(a);
     if (a.form) return signInRow(a);
@@ -788,6 +826,8 @@ on('saved', (s) => { app.saved = s; marks.draw(); for (const p of mounted.values
 on('downloads', (d) => { app.downloads = d; drawSide(); for (const [k, p] of mounted) if (k.endsWith(':library')) p.update(); });
 on('updates', (u) => { Object.assign(app.updates, u); for (const [k, p] of mounted) if (k.endsWith(':settings')) p.update(); });
 on('drm', (d) => { app.drm = d; for (const [k, p] of mounted) if (k.endsWith(':settings')) p.update(); });
+on('nameCollection', (id) => setTimeout(() => { for (const [k, p] of mounted) if (k.endsWith(':library')) p.name?.(id); }, 90));
+on('push', () => { for (const [k, p] of mounted) if (k.endsWith(':settings')) p.push?.(); });
 on('stay', () => { for (const [k, p] of mounted) if (k.endsWith(':settings')) p.stay?.(); });
 on('extensions', () => { for (const [k, p] of mounted) if (k.endsWith(':settings')) p.extensions(); });
 on('theme', (d) => { app.dark = d; dress(); });
@@ -807,6 +847,20 @@ on('snooze', openSnooze);
 on('editGroup', openGroup);
 on('nameWindow', openName);
 on('pane', movePane);
+on('passkey', passkeyDialog({ open: (el, away) => { openOverlay(el); dismissed = away; el.querySelector('button').focus(); }, close: () => { dismissed = null; closeOverlay(); } }));
+on('passkeyAccounts', (a) => { openOverlay(accountPicker(a, { close: () => { dismissed = null; closeOverlay(); } })); dismissed = () => call('passkeyAccount', null); });
+let castAsk = null;
+on('cast', ({ list, first }) => {
+  if (first) {
+    castAsk = castDialog({ close: (done) => { if (done) { dismissed = null; castAsk = null; } closeOverlay(); } });
+    castAsk.show(list);
+    openOverlay(castAsk.form);
+    dismissed = () => { castAsk = null; call('castClose'); };
+    castAsk.form.querySelector('input:checked, button').focus();
+  } else castAsk?.show(list);
+});
+on('casting', (n) => { const was = tv.on; tv.update(n); if (tv.on !== was) { drawStrip(); drawBar(); } });
+on('speech', (s) => { const was = [listener.on, listener.kind].join(); listener.update(s); if ([listener.on, listener.kind].join() !== was) { drawStrip(); drawBar(); } });
 on('speak', ({ text, lang }) => (speaker.on ? speaker.stop() : speaker.start(text, lang)));
 addEventListener('go-section', (e) => setTimeout(() => { for (const [k, p] of mounted) if (k.endsWith(':settings')) p.go(e.detail); }, 80));
 addEventListener('show-update', (e) => setTimeout(() => { for (const [k, p] of mounted) if (k.endsWith(':updates')) p.show(e.detail); }, 80));
@@ -830,6 +884,8 @@ on('section', (id) => setTimeout(() => { for (const [k, p] of mounted) if (/:(se
 on('notes', () => { for (const [k, p] of mounted) if (k.endsWith(':notes')) p.notes(); });
 
 Object.assign(app, await call('boot'));
+listener.update(app.speech);
+tv.update(app.casting);
 datesIn(app.settings['look.language'], navigator.languages);
 await speak(pickLanguage(app.settings['look.language'], [app.language]), (lang) => call('words', lang));
 if (app.suite) { // See docs/ARCHITECTURE.md.

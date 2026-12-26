@@ -107,6 +107,7 @@ function filterLists() {
   return el;
 }
 
+let pushes = null; // The same for sites that can send notifications.
 let stay = null; // Redraws the list of sites that keep running, while it's on screen.
 
 function extras(id) {
@@ -121,6 +122,13 @@ function extras(id) {
       b.disabled = false;
     } }, 'Refresh filter lists'), note));
   }
+  if (id === 'speech') {
+    const size = h('p.help');
+    const gone = h('button', { onclick: async () => { await call('forgetSpeech'); await look(); say(note, 'Downloaded languages deleted.'); } }, 'Delete downloaded speech languages');
+    const look = async () => { const n = await call('speechKept'); gone.disabled = !n; size.textContent = n ? `Languages downloaded for speech take ${Math.round(n / 1e6)} MB.` : 'No languages are downloaded for speech yet.'; };
+    look();
+    return h('div.stack', size, h('div.actions', gone, note), h('p.help', 'Speech models by NVIDIA (CC BY 4.0), Meta (Apache 2.0) and Silero (MIT), run with sherpa-onnx (Apache 2.0).'));
+  }
   if (id === 'notify') {
     const list = h('div.rows');
     stay = async () => {
@@ -128,7 +136,13 @@ function extras(id) {
       list.replaceChildren(...(sites.length ? sites.map((s) => h('div.row', h('span.title', s.title), h('span.num', s.host), h('button.quiet', { 'aria-label': `Stop keeping ${s.title} running`, onclick: () => call('stopStay', s.host) }, 'Stop'))) : [h('p.help', 'None yet. Open a site you get messages on, press the shield in the address bar and turn on “Keep running for messages”.')]));
     };
     stay();
-    return h('div.stack', h('h3', 'Sites that keep running'), h('p.help', 'Messages from these arrive with no tab or window open. Yggdrasil then stays in the menu bar, Dock or tray until you quit it.'), list);
+    const senders = h('div.rows');
+    pushes = async () => {
+      const sites = await call('push');
+      senders.replaceChildren(...(sites.length ? sites.map((s) => h('div.row', h('span.title', { translate: 'no' }, s.host), h('button.quiet', { 'aria-label': `Stop notifications from ${s.host}`, onclick: () => call('dropPush', s.host) }, 'Stop'))) : [h('p.help', 'None yet. A site shows up here once you’ve allowed its notifications.')]));
+    };
+    pushes();
+    return h('div.stack', h('h3', 'Sites that can send notifications'), h('p.help', 'Even with none of their pages open, while Yggdrasil is running.'), senders, h('h3', 'Sites that keep running'), h('p.help', 'Messages from these arrive with no tab or window open. Yggdrasil then stays in the menu bar, Dock or tray until you quit it.'), list);
   }
   if (id === 'updates') {
     const button = h('button');
@@ -243,6 +257,7 @@ export function settings() {
   draw();
   return {
     el, focus: () => el.focus(),
+    push() { if (current === 'notify') pushes?.(); },
     stay() { if (current === 'notify') stay?.(); },
     go(id) { if (SECTIONS.some((s) => s.id === id)) { current = id; draw(); } },
     update() {

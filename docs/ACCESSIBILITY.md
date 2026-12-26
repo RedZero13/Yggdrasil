@@ -19,6 +19,8 @@ We work towards [WCAG 2.2](https://www.w3.org/TR/WCAG22/) level AA. Nobody outsi
 - Motion stops when the system asks for less, or in Settings.
 - Nothing depends on colour alone. A high contrast look and a typeface made for low vision are in Settings.
 - No sign-in puzzle or memory test. Password fields accept pasting and password managers (3.3.8).
+- Live captions for anything a tab plays, in three sizes, at the top or bottom. Dictation into any text field.
+- Collections are put in order with buttons.
 - Reading mode, read aloud and page zoom work on websites that don't offer them.
 
 ## Known gaps

@@ -2,6 +2,7 @@
 import { changes, joinTexts, keysFrom, mark, merge, newCode, readPairing, seal, unseal } from './sync.js';
 import { isValid } from './settings.js';
 import * as notes from './notes.js';
+import * as collections from './collections.js';
 import { tidyCard, tidyPerson } from './forms.js';
 
 export const MINUTE = 60_000;
@@ -67,6 +68,19 @@ function kinds(b, sync) {
   return {
     bookmarks: { prefix: 'mark:', ...list('bookmarks', 'mark:', ({ title, at, home, folder }) => ({ title, at, home, ...(folder && { folder }) }), (url, v) => web(url) && tidyMark({ ...v, url })) },
     later: { prefix: 'later:', on: 'bookmarks', ...list('later', 'later:', ({ title, at }) => ({ title, at }), (url, v) => web(url) && { url, title: str(v.title, 300) || url, at: Number(v.at) || Date.now() }) },
+    collections: {
+      prefix: 'set-of:', on: 'bookmarks',
+      here: () => (saved.data.collections ?? []).map((c) => [`set-of:${c.id}`, { v: c }]),
+      take: (key, v) => {
+        const id = key.slice(7);
+        const all = (saved.data.collections ??= []);
+        const at = all.findIndex((c) => c.id === id);
+        const c = v && collections.tidy(v);
+        if (v && c?.id !== id) return;
+        if (!c) { if (at >= 0) all.splice(at, 1); } else if (at >= 0) all[at] = c; else all.push(c);
+      },
+      join: (a, b) => collections.join(a, b),
+    },
     tasks: { prefix: 'task:', ...list('tasks', 'task:', ({ text, due, done }) => ({ text, due: due ?? null, done: !!done }), (id, v) => str(v.text) && { id, text: str(v.text, 500), due: Number.isFinite(v.due) ? v.due : null, done: !!v.done }) },
     note: { prefix: 'note', on: 'tasks', here: () => (saved.data.note ? [['note', { v: saved.data.note }]] : []), take: (_k, v) => { saved.data.note = str(v, 500_000); }, join: (a, b) => joinTexts(a, b) },
     notes: {

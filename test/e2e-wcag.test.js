@@ -10,6 +10,7 @@ before(async () => {
   k = await launch({ port: net.port, settings: { 'shields.https': false, 'look.still': true, 'tabs.marks': true } });
   await k.call('addBookmark', { text: 'a.org', title: 'A site', home: true });
   await k.call('addTask', 'Call Sam tomorrow 3pm');
+  await k.main(() => { const b = globalThis.yggBrowser; b.saved.data.collections = [{ id: 'c', name: 'Trip', note: 'June', changed: 1, items: [{ id: '1', url: 'http://a.org/', title: 'A', note: 'First', at: 1 }, { id: '2', url: 'http://b.org/', title: 'B', at: 1 }] }]; b.savedChanged(); });
   await k.go('http://a.org/');
 });
 after(async () => { await k?.close(); await net?.close(); });
@@ -18,6 +19,9 @@ const command = (name) => () => k.call('command', name);
 const SCREENS = {
   page: command('tab.next'), home: command('tab.new'), menu: command('bar.menu'), bar: command('bar.open'), updates: command('open.updates'), manager: command('open.manager'),
   bookmarks: command('open.bookmarks'), history: command('open.history'), downloads: command('open.downloads'), passwords: command('open.passwords'),
+  collections: async () => { await k.call('command', 'open.collections'); const f = k.ui.locator('.collection .folder'); if (await f.getAttribute('aria-expanded') === 'false') await f.click(); },
+  notifications: async () => { await k.call('command', 'open.settings'); await k.ui.locator('.settings nav').getByRole('button', { name: 'Notifications', exact: true }).click(); },
+  cast: () => k.call('command', 'page.cast'),
   'edit bookmark': () => k.main(() => { const w = globalThis.yggBrowser.lastWindow; w.sendFocused('editMark', globalThis.yggBrowser.bookmarks[0].id); }),
   worlds: () => k.ui.locator('.space').first().click(), 'new world': command('space.new'), profiles: command('open.profiles'), settings: command('open.settings'),
   share: () => k.main(() => globalThis.yggBrowser.lastWindow.send('share', { id: 'x', host: 'meet.example', sound: true, items: [{ id: 'screen:1', kind: 'screen', name: 'Whole screen', picture: null, sound: true }, { id: 'tab:1', kind: 'tab', name: 'Notes', picture: null, url: 'http://a.org/', sound: true }] })),

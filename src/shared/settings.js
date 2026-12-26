@@ -2,6 +2,7 @@
 import { ENGINES } from './engines.js';
 import { INTERFACE } from './language.js';
 import { TARGETS, languageName } from './languages.js';
+import { SPOKEN } from './speech.js';
 
 export const HOME_MODULES = ['launch', 'updates', 'tasks', 'later', 'note', 'focus', 'clocks', 'shields', 'open', 'recent'];
 
@@ -10,6 +11,9 @@ export const BAR_BUTTONS = [
   ['watch', 'page.watch', 'bell-ring', 'Watch this page'],
   ['reader', 'page.reader', 'book-open', 'Reading mode'],
   ['speak', 'page.speak', 'volume-1', 'Read page aloud'],
+  ['captions', 'page.captions', 'captions', 'Live captions'],
+  ['cast', 'page.cast', 'cast', 'Play on a TV'],
+  ['dictate', 'page.dictate', 'mic', 'Dictate into a text field'],
   ['later', 'page.later', 'list-plus', 'Save page for later'],
   ['split', 'tab.split', 'columns-2', 'Split view'],
   ['capture', 'page.shot', 'camera', 'Capture the whole page'],
@@ -79,7 +83,10 @@ export const SECTIONS = [
   { id: 'notify', title: 'Notifications', items: [
     { key: 'notify.system', type: 'toggle', default: true, label: 'Show system notifications', help: 'For watched pages, sites you follow, reminders and snoozed tabs. Held back during a focus session. Everything is kept in Updates either way.' },
     { key: 'notify.sound', type: 'toggle', default: false, label: 'Play a sound' },
-    { key: 'stay.login', type: 'toggle', default: false, label: 'Start with the computer', help: 'Without a window, so the sites below can tell you about messages. Only does something while there are any.' },
+    { key: 'push.on', type: 'toggle', default: true, label: 'Let sites send notifications while they’re closed', help: 'While Yggdrasil is running, once you’ve allowed a site. Messages come through Mozilla’s push service, as in Firefox. They’re encrypted, so it can’t read them. Nothing connects to it until a site asks.' },
+    { key: 'push.stay', type: 'toggle', default: false, label: 'Keep listening after the last window closes', help: 'Yggdrasil then stays in the tray until you quit it. On a Mac it always stays in the Dock.', when: ['push.on', true] },
+    { key: 'push.server', type: 'line', default: '', label: 'Push service', placeholder: 'wss://push.services.mozilla.com/', help: 'Or one of your own that speaks the same protocol, like autopush.', when: ['push.on', true] },
+    { key: 'stay.login', type: 'toggle', default: false, label: 'Start with the computer', help: 'Without a window, so the sites below can tell you about messages. For sites that send notifications, turn on “Keep listening” too.' },
   ] },
   { id: 'search', title: 'Search', items: [
     { key: 'search.engine', type: 'engine', default: 'duckduckgo', label: 'Default search engine' },
@@ -118,6 +125,7 @@ export const SECTIONS = [
   { id: 'passwords', title: 'Passwords and forms', items: [
     { key: 'passwords.where', type: 'choice', default: 'here', label: 'Keep passwords in', help: 'With another manager, Yggdrasil fills and saves there and keeps no copy.', options: opt(['here', 'Yggdrasil'], ['1password', '1Password'], ['bitwarden', 'Bitwarden'], ['other', 'Another manager’s extension']) },
     { key: 'passwords.save', type: 'toggle', default: true, label: 'Offer to save passwords', help: 'Never offered in private windows.' },
+    { key: 'passwords.phone', type: 'toggle', default: true, label: 'Use passkeys kept on a phone', help: 'When a site asks for a passkey you can use one from iCloud, Google or another app on your phone: scan a code, with Bluetooth on. For Macs. Windows has its own window for this. Reload open pages after changing this.' },
     { key: 'forms.fill', type: 'toggle', default: true, label: 'Fill in addresses and cards', help: 'Kept in Yggdrasil’s own encrypted store. A page gets nothing until you pick one.' },
     { key: 'forms.save', type: 'toggle', default: true, label: 'Offer to save addresses and cards', help: 'Never in private windows. The security code on a card is never saved.' },
     { key: 'forms.spelling', type: 'toggle', default: true, label: 'Check spelling as I type', help: 'Done on this computer. Right-click a marked word for suggestions.' },
@@ -128,7 +136,7 @@ export const SECTIONS = [
     { key: 'notes.lock', type: 'choice', default: 15, label: 'Lock notes after inactivity', help: 'Once notes have a password of their own, which you set in Notes. They also lock when the screen does.', options: opt([1, '1 minute'], [5, '5 minutes'], [15, '15 minutes'], [60, '1 hour'], [0, 'When I quit']) },
   ] },
   { id: 'sync', title: 'Sync', items: [
-    { key: 'sync.bookmarks', type: 'toggle', default: true, label: 'Bookmarks and saved for later' },
+    { key: 'sync.bookmarks', type: 'toggle', default: true, label: 'Bookmarks, collections and saved for later' },
     { key: 'sync.tasks', type: 'toggle', default: true, label: 'Tasks and the note' },
     { key: 'sync.tabs', type: 'toggle', default: true, label: 'Open tabs', help: 'So you can pick them up on another device. Never from private windows.' },
     { key: 'sync.settings', type: 'toggle', default: true, label: 'Look, Home and reading settings', help: 'Privacy and security settings always stay with each device.' },
@@ -169,6 +177,15 @@ export const SECTIONS = [
   { id: 'speak', title: 'Read aloud', items: [
     { key: 'speak.rate', type: 'range', default: 100, min: 50, max: 250, step: 10, unit: '%', label: 'Speed' },
     { key: 'speak.voice', type: 'voice', default: '', label: 'Voice', help: 'Only voices that work without the internet are offered.' },
+  ] },
+  { id: 'speech', title: 'Captions and dictation', items: [
+    { key: 'speech.language', type: 'choice', default: 'auto', label: 'Language spoken', help: 'Speech is understood on this computer. Each language is downloaded once, when it’s first needed: 105 to 155 MB for English, German, Spanish, French and Portuguese. The others share one model of 290 MB, which is slower and doesn’t add punctuation.', options: opt(['auto', 'My computer’s language'], ...SPOKEN.map((c) => [c, languageName(c)]).sort((x, y) => x[1].localeCompare(y[1]))) },
+    { key: 'speech.size', type: 'choice', default: 'medium', label: 'Size of captions', options: opt(['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['huge', 'Very large']) },
+    { key: 'speech.place', type: 'choice', default: 'bottom', label: 'Captions appear at the', options: opt(['bottom', 'Bottom of the page'], ['top', 'Top of the page']) },
+    { key: 'speech.sites', type: 'toggle', default: true, label: 'Let sites offer dictation', help: 'For microphone buttons on sites. Each site asks first and gets the words, not the sound.' },
+  ] },
+  { id: 'cast', title: 'TV', items: [
+    { key: 'cast.on', type: 'toggle', default: true, label: 'Play on a TV', help: 'Chromecast and Google TV, most televisions that play videos from the network, and AirPlay on a Mac. Yggdrasil only looks for them while the list is open.' },
   ] },
   { id: 'downloads', title: 'Downloads', items: [
     { key: 'downloads.ask', type: 'toggle', default: false, label: 'Ask where to save each file' },

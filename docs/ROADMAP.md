@@ -15,7 +15,7 @@
 **Apple** sign-in on websites is an ordinary web page and pop-up, which Yggdrasil supports. It needs testing with a real account. On a Mac, the convenient part is passkeys:
 
 1. Touch ID passkeys reportedly need Electron 42 or later (we have 45) and a call to `app.configureWebAuthn()`. These stay on that Mac.
-2. Passkeys from iCloud Keychain, for any site, need Apple's approval for the `com.apple.developer.web-browser.public-key-credential` entitlement ([developer forum](https://developer.apple.com/forums/thread/829169)). Apply once there's a developer account and a signed build.
+2. Passkeys from iCloud Keychain already work through a phone, by scanning a code. Using them on the Mac itself, for any site, needs Apple's approval for the `com.apple.developer.web-browser.public-key-credential` entitlement ([developer forum](https://developer.apple.com/forums/thread/829169)). Apply once there's a developer account and a signed build.
 
 ### 2. A Yggdrasil account that you enter with Google or Apple
 
@@ -28,4 +28,4 @@ In order of value:
 1. Signed and notarised Mac builds, then signed Windows builds. Without them, Macs refuse automatic updates.
 2. An iPhone app. Apple requires its own page engine there, so it would be the Android interface over that.
 3. More languages, and native speakers to read over the Spanish and Hindi.
-4. Real web push, so messages arrive from sites that aren't running. Electron has none, and Chromium's goes through Google.
+4. Real televisions, phones and Macs: casting, AirPlay and phone passkeys are tested against stand-ins so far.

@@ -34,6 +34,7 @@ export class Window {
     this.tabs = [];
     this.closed = [];
     this.asks = [];
+    this.picked = new Set(); // Tabs chosen together, by id
     this.groups = saved?.groups ?? []; // { id, name, hue, folded, spaceId }
     this.name = webapp?.name ?? saved?.name ?? '';
     this.active = null;
@@ -65,6 +66,7 @@ export class Window {
     this.win.on('focus', () => { browser.lastWindow = this; browser.profiles.used(); browser.nameProfile(); });
     this.win.on('close', (e) => { if (!this.sure && this.tabs.some((t) => t.view && t.dirty)) { e.preventDefault(); this.closeSafely(); return; } this.closing = true; if (webapp) { webapp.bounds = { ...this.win.getNormalBounds(), maximized: this.win.isMaximized() }; browser.webapps.store.save(); } browser.windowClosing(this); });
     this.win.on('closed', () => {
+      browser.speech.captionsOff(this);
       for (const t of this.tabs) this.destroyView(t);
       if (!wc.isDestroyed()) wc.close();
       browser.windowClosed(this);
@@ -98,7 +100,7 @@ export class Window {
     return this.browser.partitionOf(tab.spaceId);
   }
 
-  open({ url = null, page = url ? null : 'home', background = false, spaceId = this.spaceId, after = null, webContents = null, nav = null, title = '', group } = {}) {
+  open({ url = null, page = url ? null : 'home', background = false, spaceId = this.spaceId, after = null, webContents = null, nav = null, title = '', group, asleep = !!nav } = {}) {
     if (this.webapp && this.tabs.length) { // A web app's window has one page. Anything else goes to the browser.
       const w = this.browser.normalWindow();
       if (!background) w.win.focus();
@@ -106,14 +108,14 @@ export class Window {
     }
     const opener = this.get(after ?? (url ? this.active : null));
     const joins = group ?? (opener?.spaceId === spaceId ? opener.group : null);
-    const tab = this.makeTab({ url: url ?? '', page, spaceId, nav, title, openedBy: after ?? (background ? this.active : null), asleep: !!nav, group: this.groups.some((g) => g.id === joins) ? joins : null });
+    const tab = this.makeTab({ url: url ?? '', page, spaceId, nav, title, openedBy: after ?? (background ? this.active : null), asleep, group: this.groups.some((g) => g.id === joins) ? joins : null });
     const from = after ?? (url && this.browser.settings.get('tabs.nextTo') ? this.active : null);
     let i = from ? this.tabs.findIndex((t) => t.id === from) + 1 : 0;
     const family = new Set([from]); // Go after everything already hanging from that tab.
     if (i) for (; this.tabs[i] && family.has(this.tabs[i].openedBy); i++) family.add(this.tabs[i].id);
     this.tabs.splice(i || this.tabs.length, 0, tab);
     if (webContents) this.attach(tab, new WebContentsView({ webContents }));
-    else if (url && !nav) this.load(tab, url);
+    else if (url && !nav && !asleep) this.load(tab, url);
     if (!background) this.activate(tab.id);
     this.changed();
     return tab;
@@ -284,6 +286,7 @@ export class Window {
   destroyView(tab) {
     const { view } = tab;
     if (!view) return;
+    this.browser.cast.gone(tab);
     tab.view = null;
     if (!this.win.isDestroyed()) this.win.contentView.removeChildView(view);
     if (view.webContents && !view.webContents.isDestroyed()) {
@@ -346,6 +349,7 @@ export class Window {
   activate(id) {
     const tab = this.get(id);
     if (!tab) return;
+    this.picked.clear();
     const previous = this.current;
     if (previous) previous.at = Date.now();
     if (tab.spaceId !== this.spaceId) this.spaceId = tab.spaceId;
@@ -356,8 +360,79 @@ export class Window {
     else this.splitHidden = false;
     for (const v of this.visibleIds().map((x) => this.get(x))) if (v.asleep && !v.page) this.wake(v);
     this.browser.extensions.selectTab(tab, this);
+    this.browser.speech.follow(this);
     this.changed();
     this.focusContent();
+  }
+
+  // ── Several tabs at once ────────────────────────────────────────────────
+
+  pick(ids) {
+    const mine = new Set(this.inSpace().map((t) => t.id));
+    this.picked = new Set(ids.filter((id) => mine.has(id)));
+    if (this.picked.size < 2) this.picked.clear(); // One tab is just that tab.
+    this.changed();
+  }
+  /** The chosen tabs in their order. With an id, only if that tab is among them. Otherwise that tab, or the one in use. */
+  chosen(id) {
+    const all = this.inSpace().filter((t) => this.picked.has(t.id));
+    return all.length > 1 && (!id || this.picked.has(id)) ? all : [this.get(id ?? this.active)].filter(Boolean);
+  }
+  /** One thing done to every tab given. */
+  together(what, tabs, more) {
+    const { browser } = this;
+    const ids = tabs.map((t) => t.id);
+    const pages = tabs.filter((t) => !t.page && /^https?:/.test(t.url));
+    if (!['mute', 'pin'].includes(what)) this.picked.clear();
+    const act = {
+      close: () => { const keep = ids.includes(this.active) && this.inSpace().find((t) => !ids.includes(t.id)); if (keep) this.activate(keep.id); for (const id of ids) this.close(id); },
+      pin: () => { const on = !tabs.every((t) => t.pinned); for (const t of tabs) Object.assign(t, { pinned: on, group: on ? null : t.group }); },
+      mute: () => { const on = !tabs.every((t) => t.muted); for (const t of tabs) { t.muted = on; t.view?.webContents.setAudioMuted(on); } },
+      group: () => { const g = this.group(ids, more); if (g && !more) this.sendFocused('editGroup', g); },
+      ungroup: () => { for (const t of tabs) t.group = null; },
+      bookmark: () => browser.bookmarkAll(this, tabs),
+      snooze: () => { for (const t of pages) browser.snooze(this, t.id, more); this.send('notice', { text: `${pages.length} ${pages.length === 1 ? 'tab' : 'tabs'} snoozed.` }); },
+      sleep: () => { const seen = this.visibleIds(); for (const t of tabs) if (t.view && !t.page && !seen.includes(t.id)) this.sleep(t.id); },
+      world: () => { for (const id of ids) this.move(id, null, more); },
+      window: () => browser.handOverAll(tabs, this, { to: more }),
+      duplicate: () => { for (const t of tabs) if (t.url) this.open({ url: t.url, spaceId: t.spaceId, after: t.id, background: true }); },
+      reload: () => { for (const t of pages) if (t.view) t.view.webContents.reload(); },
+      copy: () => { clipboard.writeText(pages.map((t) => browser.clean(readerSource(t.url) ?? t.url)).join('\n')); this.send('notice', { text: `${pages.length} ${pages.length === 1 ? 'address' : 'addresses'} copied.` }); },
+    }[what];
+    act?.();
+    this.changed();
+  }
+  pagesOf(tabs) { return tabs.filter((t) => !t.page).map((t) => ({ url: readerSource(t.url) ?? t.url, title: t.title })); }
+  tabsMenu(tabs) {
+    const n = tabs.length;
+    const go = (what, more) => () => this.together(what, tabs, more);
+    const seen = this.visibleIds();
+    const worlds = this.browser.spaces.filter((s) => s.id !== this.spaceId);
+    const rest = [...this.browser.windows].filter((w) => w !== this && w.plain);
+    const whole = n === this.tabs.length;
+    Menu.buildFromTemplate(sayMenu([
+      { label: `${n} tabs`, enabled: false },
+      { label: tabs.every((t) => t.pinned) ? 'Unpin' : 'Pin', click: go('pin') },
+      { label: 'Duplicate', enabled: tabs.some((t) => t.url), click: go('duplicate') },
+      { label: 'Reload', enabled: tabs.some((t) => t.view && !t.page), click: go('reload') },
+      { label: 'Add to group', enabled: tabs.some((t) => !t.page), submenu: [
+        { label: 'New group', click: go('group') },
+        ...this.groups.filter((g) => g.spaceId === this.spaceId).map((g) => ({ label: g.name || 'Unnamed group', click: go('group', g.id) })),
+        ...(tabs.some((t) => t.group) ? [{ type: 'separator' }, { label: 'Remove from group', click: go('ungroup') }] : []),
+      ] },
+      { label: 'Snooze until', enabled: tabs.some((t) => !t.page) && !this.isPrivate, submenu: laterTimes().map(([label, at]) => ({ label: `${label}, ${sayWhen(at)}`, click: go('snooze', at) })) },
+      { label: tabs.every((t) => t.muted) ? 'Unmute' : 'Mute', click: go('mute') },
+      { label: 'Put to sleep', enabled: tabs.some((t) => t.view && !t.page && !seen.includes(t.id)), click: go('sleep') },
+      { label: 'Bookmark', enabled: !this.isPrivate && tabs.some((t) => !t.page), click: go('bookmark') },
+      { label: 'Add to collection', enabled: !this.isPrivate && tabs.some((t) => !t.page), submenu: this.browser.collections.menu(this, () => this.pagesOf(tabs)) },
+      { type: 'separator' },
+      { label: 'Move to world', visible: !this.isPrivate && worlds.length > 0, submenu: worlds.map((s) => ({ label: s.name, click: go('world', s.id) })) },
+      { label: 'Move to new window', visible: this.plain, enabled: !whole, click: go('window') },
+      { label: 'Move to window', visible: this.plain && rest.length > 0, submenu: rest.map((w) => ({ label: w.name || w.current?.title || 'Yggdrasil', click: go('window', w) })) },
+      { label: 'Copy addresses', enabled: tabs.some((t) => t.url), click: go('copy') },
+      { type: 'separator' },
+      { label: 'Close', click: go('close') },
+    ])).popup({ window: this.win });
   }
 
   /** Whether the page says it holds something that isn't saved. One that hangs doesn't get a say. */
@@ -661,6 +736,12 @@ export class Window {
       tab.view.setVisible(visible);
     }
     if (this.panel) { if (this.panelAt) this.panel.view.setBounds(this.panelAt); this.panel.view.setVisible(!!this.panelAt && !this.fullscreenTab); }
+    if (this.captions) {
+      const { view } = this.captions;
+      const spot = this.browser.speech.spot(this, this.fullscreenTab ? this.ui.getBounds() : this.panes[ids.indexOf(this.active)]);
+      if (spot) view.setBounds(spot);
+      view.setVisible(!!spot);
+    }
     this.raise();
   }
 
@@ -670,6 +751,7 @@ export class Window {
     if (this.uiOnTop === top && this.uiCount === this.win.contentView.children.length) return;
     this.uiOnTop = top;
     this.uiCount = this.win.contentView.children.length;
+    if (this.captions) this.win.contentView.addChildView(this.captions.view);
     if (top) this.win.contentView.addChildView(this.ui);
     else this.win.contentView.addChildView(this.ui, 0);
   }
@@ -749,9 +831,11 @@ export class Window {
       profile: browser.profile,
       groups: this.groups,
       active: this.active,
+      picked: this.inSpace().filter((t) => this.picked.has(t.id)).map((t) => t.id),
       visible: this.visibleIds(),
       maximized: !this.win.isDestroyed() && this.win.isMaximized(),
       fullscreen: !this.win.isDestroyed() && this.win.isFullScreen(),
+      captions: !!this.captions,
       canReopen: this.closed.length > 0 || (!this.isPrivate && browser.closedWindows.length > 0),
       closed: this.closed.map(({ url, title }, i) => ({ url, title, i })).reverse().slice(0, 6),
       focus: browser.focus,
@@ -845,6 +929,7 @@ export class Window {
         { label: 'Open link in split view', click: () => this.toggleSplit(this.open({ url: p.linkURL, background: true, after: tab.id, spaceId: tab.spaceId }).id) },
         { label: 'Open link in new window', visible: !this.isPrivate, click: () => this.browser.newWindow({ url: p.linkURL }) },
         { label: 'Open link in private window', click: () => this.browser.newWindow({ isPrivate: true, url: p.linkURL }) },
+        { label: 'Add link to collection', visible: !this.isPrivate, submenu: this.browser.collections.menu(this, () => [{ url: p.linkURL, title: p.linkText }]) },
         { label: 'Save link for later', visible: !this.isPrivate, click: () => this.browser.saveLater(p.linkURL, p.linkText) },
         { label: 'Save link as', visible: /^(https?|blob|data):/.test(p.linkURL), click: () => { this.browser.downloads.askNext = true; wc.downloadURL(p.linkURL); } },
         { label: 'Copy link', click: () => clipboard.writeText(this.browser.clean(p.linkURL)) }, sep);
@@ -871,7 +956,7 @@ export class Window {
     }
     if (p.misspelledWord) items.push(...(p.dictionarySuggestions.length ? p.dictionarySuggestions.slice(0, 5).map((word) => ({ label: word, click: () => wc.replaceMisspelling(word) })) : [{ label: 'No suggestions', enabled: false }]), { label: 'Add to dictionary', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, sep);
     if (p.isEditable && (tab.key || tab.fields)) items.push(...(tab.key ? [cmd('page.login')] : []), ...(tab.fields ? [cmd('page.form')] : []), sep);
-    if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, sep, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle', label: 'Paste as plain text' }, { role: 'selectAll' }, sep);
+    if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, sep, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle', label: 'Paste as plain text' }, cmd('page.dictate'), { role: 'selectAll' }, sep);
     else if (quote) items.push({ role: 'copy' }, ...(mac ? [{ label: `Look up “${quote}”`, click: () => wc.showDefinitionForSelection() }] : []));
     if (quote) items.push({ label: `Search ${engine.name} for “${quote}${p.selectionText.trim().length > 32 ? '…' : ''}”`, click: () => this.open({ url: this.browser.searchFor(p.selectionText.trim()), after: tab.id }) }, sep);
     if (quote && !p.isEditable) items.push({ label: 'Save selection to Notes', visible: !this.isPrivate, click: () => this.browser.notes.clip(this, { text: p.selectionText.trim(), title: tab.title ?? '', url: tab.url }) }, ...this.browser.suite.pageMenu(this, tab, p));
@@ -916,6 +1001,7 @@ export class Window {
       { label: 'New tab in group', click: () => this.open({ group: id }) },
       { type: 'separator' },
       { label: 'Put tabs to sleep', click: () => tabs.forEach((t) => this.sleep(t.id)) },
+      { label: 'Save as a collection', visible: !this.isPrivate, click: () => this.browser.collections.add(this, null, this.pagesOf(tabs), g.name) },
       { label: 'Save tabs for later and close', visible: !this.isPrivate, click: () => { for (const t of tabs) this.browser.saveLater(t.url, t.title); tabs.forEach((t) => this.close(t.id)); } },
       { label: 'Ungroup', click: () => this.ungroup(id) },
       { type: 'separator' },
@@ -973,6 +1059,8 @@ export class Window {
   tabMenu(id) {
     const tab = this.get(id);
     if (!tab) return;
+    const several = this.chosen(id);
+    if (several.length > 1) { this.tabsMenu(several); return; }
     const others = this.browser.spaces.filter((s) => s.id !== tab.spaceId);
     const visible = this.visibleIds().includes(id);
     const rest = [...this.browser.windows].filter((w) => w !== this && w.plain);
@@ -986,6 +1074,7 @@ export class Window {
         ...this.groups.filter((g) => g.spaceId === tab.spaceId && g.id !== tab.group).map((g) => ({ label: g.name || 'Unnamed group', click: () => this.group([id], g.id) })),
         ...(tab.group ? [{ type: 'separator' }, { label: 'Remove from group', click: () => { tab.group = null; this.changed(); } }] : []),
       ] },
+      { label: 'Add to collection', enabled: !tab.page && !this.isPrivate, submenu: this.browser.collections.menu(this, () => this.pagesOf([tab])) },
       { label: 'Snooze until', enabled: !tab.page && !this.isPrivate, submenu: laterTimes().map(([label, at]) => ({ label: `${label}, ${sayWhen(at)}`, click: () => this.browser.snooze(this, id, at) })) },
       { label: 'Split with current tab', enabled: id !== this.active && tab.spaceId === this.spaceId, click: () => this.toggleSplit(id) },
       { label: tab.muted ? 'Unmute' : 'Mute', click: () => { tab.muted = !tab.muted; tab.view?.webContents.setAudioMuted(tab.muted); this.changed(); } },

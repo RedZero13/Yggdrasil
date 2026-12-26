@@ -1,6 +1,7 @@
 // Runs inside electron-builder. Order matters: Widevine's signature covers the binary, so fuses are flipped
 // first. On macOS it goes before code signing, on Windows after.
 const { execFileSync } = require('node:child_process');
+const path = require('node:path');
 
 const { fixes } = require('../resources/engines.json');
 
@@ -13,7 +14,16 @@ function widevineSign(dir, { packager }) {
   execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-m', 'castlabs_evs.vmp', 'sign-pkg', dir], { stdio: 'inherit' });
 }
 
+/** AirPlay belongs to macOS's own player, so that part is built on a Mac, with Apple's compiler. Without it, everything else still works. */
+function airplay({ appOutDir, arch, packager }) {
+  if (process.platform !== 'darwin') { console.warn('  • Not on a Mac: this build has no AirPlay player for videos.'); return; }
+  const to = path.join(appOutDir, `${packager.appInfo.productFilename}.app`, 'Contents/MacOS/Yggdrasil AirPlay');
+  const cpu = { 1: 'x86_64', 3: 'arm64' }[arch]; // electron-builder's own numbers
+  execFileSync('xcrun', ['swiftc', '-O', '-target', `${cpu}-apple-macos12.0`, path.join(__dirname, '../native/AirPlay.swift'), '-o', to], { stdio: 'inherit' });
+}
+
 exports.afterPack = async (context) => {
+  if (context.electronPlatformName === 'darwin') airplay(context); // Before anything is signed.
   // castLabs signs its own engine with this one set of fuses, all eight as they are here, or untouched. Any other is refused.
   await context.packager.addElectronFuses(context, {
     version: '1', // FuseVersion.V1

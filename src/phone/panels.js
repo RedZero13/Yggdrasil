@@ -136,7 +136,7 @@ export function openLibrary(view = 'bookmarks') {
   let query = '';
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search your library', oninput() { query = this.value.trim().toLowerCase(); rows(); } });
   const list = h('div.items');
-  const views = [['bookmarks', 'Bookmarks'], ['later', 'Later'], ['history', 'History']];
+  const views = [['bookmarks', 'Bookmarks'], ...((saved.data.collections ?? []).length ? [['collections', 'Collections']] : []), ['later', 'Later'], ['history', 'History']];
   const pick = h('div.segments', { role: 'group', 'aria-label': 'What to show' });
   const fits = (x) => !query || `${x.title} ${x.url}`.toLowerCase().includes(query);
   const rows = () => {
@@ -147,6 +147,11 @@ export function openLibrary(view = 'bookmarks') {
       const all = history.recent(query, 200);
       list.replaceChildren(...all.flatMap((x) => { const d = new Date(x.at).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }); const head = d === day ? [] : [h('h2', d)]; day = d; return [...head, place(x, null, bin(`Forget ${x.title || x.url}`, () => { history.remove(x.url); sync.soon(); }))]; }),
         all.length ? '' : h('p.empty', query ? `Nothing matches “${query}”.` : 'Pages you visit appear here. They stay on this phone unless you choose to sync them.'));
+      return;
+    }
+    if (view === 'collections') { // Made on a computer, read here.
+      const mine = (saved.data.collections ?? []).map((c) => [c, c.items.filter((x) => fits(x) || c.name.toLowerCase().includes(query))]).filter(([, xs]) => !query || xs.length);
+      list.replaceChildren(...mine.flatMap(([c, xs]) => [h('h2', c.name ? OWN : {}, c.name || 'Unnamed collection'), c.note ? h('p.help', OWN, c.note) : '', ...xs.flatMap((x) => [place(x), x.note ? h('p.help', OWN, x.note) : ''])]), mine.length ? '' : h('p.empty', `Nothing matches “${query}”.`));
       return;
     }
     const all = saved.data[view].filter(fits);

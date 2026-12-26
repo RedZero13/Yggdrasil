@@ -46,7 +46,13 @@ Needs Node 22 or later. Set `YGG_PROFILE=/some/folder` to use a separate profile
 
 **Translation.** Pages are translated on your computer. The text never leaves it.
 
-**Everyday.** Let a site use a USB, Bluetooth or serial device, one you pick. Share a screen, a window or one tab in a call, and see exactly what you're picking. Sites can keep running for their messages with every window closed. A page with unsaved words asks before it closes.
+**Captions and dictation.** Live captions for whatever a tab plays, and dictation into any text field, both understood on this computer. Microphone buttons on websites work too: the site gets the words, not the sound.
+
+**On your TV.** Play a page's video, a tab or the whole screen on a Chromecast or Google TV, and videos on most other televisions. On a Mac, videos also go to AirPlay, and the screen through macOS's own mirroring.
+
+**Collections.** Gather pages under a name, add notes, and open them all later as a tab group. They sync with bookmarks and copy out as Markdown. Select several tabs with Shift or Ctrl (Cmd on a Mac) to group, move, save or close them together.
+
+**Everyday.** Sites can notify you while none of their pages is open. On a Mac, sign in with a passkey kept in iCloud or Google on your phone by scanning a code. Let a site use a USB, Bluetooth or serial device, one you pick. Share a screen, a window or one tab in a call, and see exactly what you're picking. Sites can keep running for their messages with every window closed. A page with unsaved words asks before it closes.
 
 **Moving in.** Brings bookmarks, history, passwords and extensions from Chrome, Firefox, Brave, Opera, Safari, Edge, Vivaldi, Arc (with its spaces and folders), Zen and LibreWolf, or from the files they export. It asks before opening anything.
 
@@ -70,12 +76,16 @@ Needs Node 22 or later. Set `YGG_PROFILE=/some/folder` to use a separate profile
 | Extension updates | Chrome Web Store (Google) | Every six hours, only if you have extensions | Settings, Extensions |
 | Pages you watch | Those sites | As often as you chose, from every 15 minutes to once a day | Updates, Watched pages |
 | Sites you follow | Those sites, without cookies | Every hour | Updates, Sites you follow |
+| Notifications from sites | Mozilla's push service, as in Firefox. It sees that messages come, not what they say | All the time, only once you've allowed a site's notifications | Settings, Notifications |
 | Sync | The place you chose | Every five minutes and after changes, only if sync is on | Settings, Sync |
 | Widevine | Google | At launch, only if protected video is on | Settings, Privacy |
 
 Only when you ask, or turn it on:
 
 - Translating a language for the first time downloads its files from Mozilla's storage at Google. The page itself stays here. “Translate with Google” is a separate command, and Google sees that page's address.
+- Captions and dictation download a language from GitHub the first time, after asking. The sound stays here.
+- The TV list looks for devices on your own network while it's open.
+- A passkey on a phone goes through Google's or Apple's relay, encrypted between the phone and this computer.
 - Checking passwords for leaks sends the first five characters of each password's scrambled form to Have I Been Pwned, among hundreds of others.
 - Search suggestions send what you type to your search engine. Off by default.
 - Spelling in languages other than English fetches a dictionary once from Google, except on a Mac, which has its own.
@@ -100,10 +110,13 @@ Only when you ask, or turn it on:
 - **Protected video:** on Linux, castLabs' Widevine support is partial, and services may refuse or lower the quality.
 - **Google sign-in** may refuse browsers built this way. See [the roadmap](docs/ROADMAP.md).
 - **Fingerprinting** protection covers canvas, sound, WebGL names, hardware, battery and connection details in pages. It doesn't cover workers or installed fonts, and isn't comparable to Tor Browser.
-- **Not here yet:** casting to a TV, live captions, dictation through a website (the Mac's own dictation works), selecting several tabs at once, and passkeys kept in iCloud or Google.
+- **Casting:** protected video can't be cast, from a tab or as a screen. A cast tab runs a few seconds behind. AirPlay is for Macs only, and services that only allow it in Safari open there.
+- **Passkeys:** on a Mac, those kept in iCloud or Google are used through your phone. Using iCloud's directly on the Mac, or Touch ID, needs Apple's approval for a signed build. Windows has its own window for passkeys. On Linux only security keys work.
+- **Speech:** English, German, Spanish, French and Portuguese work best. Other languages share one slower model that adds no punctuation. Captions use some 400 MB of memory while they're on.
+- **Collections on a phone** can be read and opened there, but are made on a computer.
 - **Watching pages:** pages that refuse automated visits, or show a puzzle first, can't be watched.
 - **Importing passwords on Windows:** Chromium browsers there don't let other apps read them, so use their CSV export.
-- **Notifications:** Electron has no web push, so a site has to be running to tell you anything. Turn on “Keep running for messages” for a site and it stays connected with its tab or every window closed. That uses some memory, and stops when you quit.
+- **Notifications** arrive while Yggdrasil is running. On Windows and Linux, turn on “Keep listening after the last window closes” to keep it in the tray. Sites that don't use push messages can be kept running instead, which uses some memory.
 - **On Android** there are no extensions and no translation on the phone itself, and rules that go by what an element says (`:has-text`) are ignored. The scripts that take ads out of video players run there too.
 - **Sharing in calls:** sound can be shared from a tab, and on Windows from a whole screen. On Macs with macOS 15 or later the system's own picker is used, which doesn't offer single tabs.
 - **Devices:** a site can use the USB, Bluetooth, serial or HID device you pick, until you quit. A Bluetooth device that needs a code has to be paired in your system's settings first. Not on Android.
@@ -118,4 +131,4 @@ This repository is the whole browser. Terratales' own apps, which come with the 
 
 ## Licences
 
-Code: MPL-2.0. The filter snapshot in `resources/filters` is third-party data under its own terms: EasyList (GPL-3.0 or CC BY-SA 3.0), uBlock Origin (GPL-3.0) and Peter Lowe's list (see its header), and HaGeZi's Threat Intelligence Feeds (GPL-3.0) as hashes. English spelling dictionaries: Hunspell's, by way of Chromium (their notice is in `resources/spelling`). Translation engine: Bergamot (MPL-2.0), with models by Mozilla (MPL-2.0) that are downloaded when needed. Icons: Lucide (ISC). Fonts: Schibsted Grotesk and Atkinson Hyperlegible Next (OFL). Extension APIs: electron-chrome-extensions (MIT). Engine: castLabs' Electron (MIT). Widevine is Google's, isn't included, and is downloaded under Google's terms.
+Code: MPL-2.0. The filter snapshot in `resources/filters` is third-party data under its own terms: EasyList (GPL-3.0 or CC BY-SA 3.0), uBlock Origin (GPL-3.0) and Peter Lowe's list (see its header), and HaGeZi's Threat Intelligence Feeds (GPL-3.0) as hashes. English spelling dictionaries: Hunspell's, by way of Chromium (their notice is in `resources/spelling`). Speech: sherpa-onnx (Apache-2.0), with models by NVIDIA (parakeet-tdt_ctc-110m, canary-180m-flash and stt fastconformer for German, Spanish and Portuguese, CC BY 4.0, converted to ONNX), Meta (Omnilingual ASR, Apache-2.0) and Silero (VAD, MIT) that are downloaded when needed. Bluetooth: noble (MIT). Translation engine: Bergamot (MPL-2.0), with models by Mozilla (MPL-2.0) that are downloaded when needed. Icons: Lucide (ISC). Fonts: Schibsted Grotesk and Atkinson Hyperlegible Next (OFL). Extension APIs: electron-chrome-extensions (MIT). Engine: castLabs' Electron (MIT). Widevine is Google's, isn't included, and is downloaded under Google's terms.

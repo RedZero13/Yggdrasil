@@ -106,6 +106,108 @@ function noteClicks(clicked) {
   if (proto?.showNotification) proto.showNotification = new Proxy(proto.showNotification, { apply: async (_f, _self, [title, options]) => { heard(new Real(title, { ...options, actions: undefined })); } });
 }
 
+/**
+ * Runs in the page's world. The engine has SpeechRecognition but nothing behind it, so sites would be told it failed.
+ * This one has the browser do the listening. The page gets words, never sound.
+ */
+function hearSpeech(ask, onAnswer) {
+  const live = new Map();
+  let last = 0;
+  const KEY = {}; // Keeps the workings off the object a page can look at.
+  const inner = new WeakMap();
+  class SpeechRecognition extends EventTarget {
+    constructor() { super(); inner.set(this, { key: KEY, on: {}, id: 0 }); this.lang = ''; this.continuous = false; this.interimResults = false; this.maxAlternatives = 1; this.processLocally = true; }
+    start() {
+      const me = inner.get(this);
+      if (me.id) throw new DOMException("Failed to execute 'start' on 'SpeechRecognition': recognition has already started.", 'InvalidStateError');
+      me.id = ++last;
+      me.results = [];
+      live.set(me.id, this);
+      ask({ do: 'start', id: me.id, lang: String(this.lang || document.documentElement.lang || ''), continuous: !!this.continuous, interim: !!this.interimResults });
+    }
+    stop() { const { id } = inner.get(this); if (id) ask({ do: 'stop', id }); }
+    abort() { const { id } = inner.get(this); if (id) ask({ do: 'abort', id }); }
+    static async available() { return 'available'; }
+    static async install() { return true; }
+  }
+  const names = ['start', 'audiostart', 'soundstart', 'speechstart', 'speechend', 'soundend', 'audioend', 'result', 'nomatch', 'error', 'end'];
+  for (const type of names) {
+    Object.defineProperty(SpeechRecognition.prototype, `on${type}`, { configurable: true, enumerable: true,
+      get() { return inner.get(this).on[type] ?? null; },
+      set(fn) {
+        const { on } = inner.get(this);
+        if (on[type]) this.removeEventListener(type, on[type]);
+        on[type] = typeof fn === 'function' ? fn : null;
+        if (on[type]) this.addEventListener(type, on[type]);
+      } });
+  }
+  const list = (items) => Object.assign(Object.create({ item(i) { return this[i] ?? null; }, *[Symbol.iterator]() { for (let i = 0; i < this.length; i++) yield this[i]; } }), items, { length: items.length });
+  onAnswer((m) => {
+    const it = live.get(m.id);
+    if (!it) return;
+    const me = inner.get(it);
+    const fire = (type, more) => it.dispatchEvent(Object.assign(new Event(type), more));
+    if (m.type === 'start') { fire('start'); fire('audiostart'); }
+    if (m.type === 'result') {
+      if (!me.spoke) { me.spoke = true; fire('soundstart'); fire('speechstart'); }
+      if (me.results.at(-1) && !me.results.at(-1).isFinal) me.results.pop();
+      const lead = me.results.length && !/^[,.!?;:।]/.test(m.text) ? ' ' : '';
+      me.results.push(Object.assign(list([{ transcript: lead + m.text, confidence: 0.9 }]), { isFinal: m.final }));
+      fire('result', { resultIndex: me.results.length - 1, results: list(me.results) });
+    }
+    if (m.type === 'error') it.dispatchEvent(globalThis.SpeechRecognitionErrorEvent ? new SpeechRecognitionErrorEvent('error', { error: m.error }) : Object.assign(new Event('error'), { error: m.error }));
+    if (m.type === 'end') { live.delete(m.id); me.id = 0; if (me.spoke) { fire('speechend'); fire('soundend'); } me.spoke = false; fire('audioend'); fire('end'); }
+  });
+  for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) Object.defineProperty(globalThis, name, { value: SpeechRecognition, writable: true, configurable: true });
+}
+
+/**
+ * Runs in the page's world. The engine can use security keys but no phone, so when a page asks for a passkey the browser first
+ * asks which it should be. What the page gets back is what any browser gives it. Everything it says is checked again outside.
+ */
+function offerPhones(ask, cancel) {
+  const proto = CredentialsContainer.prototype;
+  const native = { get: proto.get, create: proto.create };
+  const raw = (v) => (v instanceof ArrayBuffer ? v.slice(0) : ArrayBuffer.isView(v) ? v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) : new TypeError('Not a BufferSource'));
+  const need = (v) => { const r = raw(v); if (r instanceof Error) throw r; return r; };
+  const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  const ids = (l) => [...(l ?? [])].map((c) => ({ id: need(c.id) }));
+  const shape = (type, fields) => Object.create(type.prototype, Object.fromEntries(Object.entries(fields).map(([k, value]) => [k, { value, enumerable: true }])));
+  const copy = (b) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  function credential(kind, r) {
+    const id = copy(r.id);
+    const common = { clientDataJSON: copy(r.client) };
+    const response = kind === 'get'
+      ? shape(AuthenticatorAssertionResponse, { ...common, authenticatorData: copy(r.auth), signature: copy(r.signature), userHandle: r.user && copy(r.user) })
+      : shape(AuthenticatorAttestationResponse, { ...common, attestationObject: copy(r.object), getAuthenticatorData: () => copy(r.auth), getPublicKey: () => r.key && copy(r.key), getPublicKeyAlgorithm: () => r.alg, getTransports: () => ['hybrid', 'internal'] });
+    const json = kind === 'get'
+      ? { clientDataJSON: b64(copy(r.client)), authenticatorData: b64(copy(r.auth)), signature: b64(copy(r.signature)), ...(r.user && { userHandle: b64(copy(r.user)) }) }
+      : { clientDataJSON: b64(copy(r.client)), attestationObject: b64(copy(r.object)), authenticatorData: b64(copy(r.auth)), ...(r.key && { publicKey: b64(copy(r.key)) }), publicKeyAlgorithm: r.alg, transports: ['hybrid', 'internal'] };
+    return shape(PublicKeyCredential, { id: b64(id), rawId: id, type: 'public-key', authenticatorAttachment: 'cross-platform', response, getClientExtensionResults: () => ({}), toJSON: () => ({ id: b64(id), rawId: b64(id), type: 'public-key', authenticatorAttachment: 'cross-platform', clientExtensionResults: {}, response: json }) });
+  }
+  async function via(kind, me, options) {
+    const p = options?.publicKey;
+    const policy = document.featurePolicy;
+    if (!p || options.mediation === 'conditional' || (policy && !policy.allowsFeature(`publickey-credentials-${kind}`)) || p.authenticatorSelection?.authenticatorAttachment === 'platform') return native[kind].call(me, options);
+    const { signal } = options;
+    signal?.throwIfAborted();
+    const o = kind === 'get'
+      ? { challenge: need(p.challenge), rpId: p.rpId, allow: ids(p.allowCredentials), verify: p.userVerification }
+      : { challenge: need(p.challenge), rpId: p.rp.id, rpName: p.rp.name, user: { id: need(p.user.id), name: p.user.name, displayName: p.user.displayName }, algs: (p.pubKeyCredParams?.length ? [...p.pubKeyCredParams] : [{ alg: -7 }, { alg: -257 }]).map((x) => x.alg), exclude: ids(p.excludeCredentials), verify: p.authenticatorSelection?.userVerification, resident: p.authenticatorSelection?.residentKey ?? (p.authenticatorSelection?.requireResidentKey ? 'required' : 'preferred'), attestation: p.attestation };
+    const answer = ask(kind, o);
+    const said = await (signal ? Promise.race([answer, new Promise((_, fail) => { signal.addEventListener('abort', () => { cancel(); fail(signal.reason); }); })]) : answer);
+    if (said.native) return native[kind].call(me, options);
+    if (said.error) throw new DOMException(said.error === 'InvalidStateError' ? 'The authenticator was previously registered.' : 'The operation either timed out or was not allowed.', said.error);
+    return credential(kind, said.ok);
+  }
+  Object.defineProperties(proto, {
+    get: { value: function get(options) { return via('get', this, options); }, writable: true, configurable: true, enumerable: true },
+    create: { value: function create(options) { return via('create', this, options); }, writable: true, configurable: true, enumerable: true },
+  });
+  const can = PublicKeyCredential.getClientCapabilities;
+  if (can) PublicKeyCredential.getClientCapabilities = async function getClientCapabilities() { return { ...(await can.call(PublicKeyCredential)), hybridTransport: true, passkeyPlatformAuthenticator: true }; };
+}
+
 /** Runs in the page's world, in a web app's own window. Scripts that ask are told they're installed. Stylesheets can't be. */
 function standAlone() {
   const { matchMedia } = window;
@@ -179,6 +281,8 @@ if (boot) {
   if (boot.drm) contextBridge.executeInMainWorld({ func: noticeDrm, args: [() => ipcRenderer.send('page:drm')] });
   if (boot.harden) contextBridge.executeInMainWorld({ func: harden, args: [boot.harden] });
   if (boot.notes) contextBridge.executeInMainWorld({ func: noteClicks, args: [() => ipcRenderer.send('page:note-clicked')] });
+  if (boot.speech && isSecureContext) contextBridge.executeInMainWorld({ func: hearSpeech, args: [(m) => ipcRenderer.send('page:speech', m), (fn) => { ipcRenderer.on('page:speech', (_e, m) => fn(m)); }] });
+  if (boot.phones && isSecureContext && globalThis.PublicKeyCredential) contextBridge.executeInMainWorld({ func: offerPhones, args: [(kind, o) => ipcRenderer.invoke('page:passkey', kind, o), () => ipcRenderer.send('page:passkey-stop')] });
   if (boot.standalone) contextBridge.executeInMainWorld({ func: standAlone, args: [] });
   for (const code of boot.scripts ?? []) webFrame.executeJavaScript(code).catch(() => {});
   inject(boot.styles);

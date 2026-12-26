@@ -19,8 +19,8 @@ export function startAtLogin(on) {
 }
 
 /**
- * Sites that keep running so their messages arrive with no tab open, or no window. Electron has no web push, so the page
- * itself has to be there: as an open tab when there is one, and otherwise out of sight.
+ * Sites that keep running so their messages arrive with no tab open, or no window. For sites that don't send
+ * push messages (see push/), so the page itself has to be there: as an open tab when there is one, and otherwise out of sight.
  */
 export class Stay {
   constructor(browser, store) {
@@ -29,6 +29,8 @@ export class Stay {
   }
 
   get list() { return this.store.data.sites; }
+  /** Is there a reason to run without a window? */
+  get needed() { const { settings, push } = this.browser; return this.list.length > 0 || (push.on && push.list.length > 0 && settings.get('push.stay')); }
   has(url) { const host = hostOf(url); return this.list.some((s) => s.host === host); }
   forUi() { return this.list.map((s) => ({ ...s, icon: this.browser.icon(s.url), count: s.count ?? 0 })); }
 
@@ -113,7 +115,7 @@ export class Stay {
 
   /** With no windows left, an icon in the tray is the way back. A Mac has the Dock. */
   tray() {
-    const need = !mac && this.list.length > 0 && !this.browser.windows.size;
+    const need = !mac && this.needed && !this.browser.windows.size;
     if (!need) { this.icon?.destroy(); this.icon = null; return; }
     if (!this.icon) {
       this.icon = new Tray(nativeImage.createFromPath(path.join(app.getAppPath(), 'resources', 'icon.png')).resize({ width: 24, height: 24 }));

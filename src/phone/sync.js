@@ -49,7 +49,7 @@ function setup(body, s) {
     h('div.answers', h('button.primary', { onclick: () => import('./scan.js').then((m) => m.scan((text) => start({ join: text }))) }, icon('qr-code', 20), 'Scan code')), busy, problem, more);
 }
 
-const KINDS = [['bookmarks', 'Bookmarks and saved for later'], ['tasks', 'Tasks and the note'], ['notes', 'Notes, memos and journal'], ['tabs', 'Open tabs'], ['settings', 'Look, Home and reading settings'], ['apps', 'Reading places and lists from apps'], ['history', 'History, the last 60 days']];
+const KINDS = [['bookmarks', 'Bookmarks, collections and saved for later'], ['tasks', 'Tasks and the note'], ['notes', 'Notes, memos and journal'], ['tabs', 'Open tabs'], ['settings', 'Look, Home and reading settings'], ['apps', 'Reading places and lists from apps'], ['history', 'History, the last 60 days']];
 function running(body) {
   const { on, busy, problem, last, name, others, host } = sync.status();
   if (!on || (body.contains(document.activeElement) && document.activeElement.matches('input[type="text"]'))) return;

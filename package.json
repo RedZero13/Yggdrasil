@@ -1,7 +1,7 @@
 {
   "name": "yggdrasil",
   "productName": "Yggdrasil",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Yggdrasil, connecting to the worlds. A private, efficient Chromium browser with a command centre for a home screen.",
   "license": "MPL-2.0",
   "type": "module",
@@ -10,9 +10,12 @@
     "@browsermt/bergamot-translator": "^0.4.9",
     "@ghostery/adblocker": "^2.20.3",
     "@mozilla/readability": "^0.6.0",
+    "@stoprocent/noble": "2.8.0",
     "electron-chrome-extensions": "4.10.0",
     "electron-updater": "^6.8.11",
-    "tldts": "^7.6.10"
+    "sherpa-onnx": "2.0.4",
+    "tldts": "^7.6.10",
+    "unbzip2-stream": "1.4.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -40,6 +43,7 @@
     "node": ">=22"
   },
   "build": {
+    "npmRebuild": false,
     "appId": "world.terratalesmedia.yggdrasil",
     "files": [
       "src/**",
@@ -47,10 +51,15 @@
       "resources/filters/**",
       "resources/engines.json",
       "resources/languages.json",
+      "resources/speech.json",
       "resources/spelling/**",
       "resources/icon.png",
       "package.json",
-      "LICENSE"
+      "LICENSE",
+      "!node_modules/@stoprocent/noble/{examples,test,patches,assets,jest.config.js}/**",
+      "!node_modules/@stoprocent/noble/lib/{mac,win,common}/{src,include}/**",
+      "!node_modules/@stoprocent/noble/prebuilds/{android,linux}*/**",
+      "!node_modules/@stoprocent/noble/prebuilds/win32*/**"
     ],
     "directories": {
       "output": "dist",
@@ -85,11 +94,16 @@
       "category": "public.app-category.productivity",
       "icon": "resources/icon.png",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Websites you allow can use the microphone.",
+        "NSMicrophoneUsageDescription": "Dictation, and websites you allow, can use the microphone.",
         "NSCameraUsageDescription": "Websites you allow can use the camera.",
         "NSLocationUsageDescription": "Websites you allow can know your location.",
         "NSLocationWhenInUseUsageDescription": "Websites you allow can know your location.",
-        "NSLocalNetworkUsageDescription": "Sync can reach your other devices on this network, and you can open pages on it."
+        "NSLocalNetworkUsageDescription": "Yggdrasil can play videos on your television, sync with your other devices on this network, and open pages on it.",
+        "NSBonjourServices": [
+          "_googlecast._tcp"
+        ],
+        "NSAudioCaptureUsageDescription": "Your Mac’s sound can be sent to a television along with the screen.",
+        "NSBluetoothAlwaysUsageDescription": "Signing in with a passkey on your phone uses Bluetooth to check that the phone is near. Websites you allow can use devices you pick."
       },
       "artifactName": "${productName}-${version}-mac-${arch}.${ext}"
     },
@@ -107,6 +121,10 @@
   "overrides": {
     "electron-updater": {
       "semver": "^7.8.6"
+    },
+    "@stoprocent/noble": {
+      "patch-package": "npm:empty-npm-package@1.0.0",
+      "@stoprocent/bluetooth-hci-socket": "npm:empty-npm-package@1.0.0"
     }
   },
   "homepage": "https://terratalesmedia.world/",

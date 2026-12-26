@@ -91,16 +91,7 @@ export class Sessions {
       const top = wc.getURL();
       // Embedded third parties don't get to ask in the site's name.
       if (details.requestingUrl && isThirdParty(details.requestingUrl, top)) return reply(false);
-      const saved = this.sites.get(top).permissions?.[what];
-      if (saved !== undefined && !isPrivate) return reply(saved);
-      return owner.win.ask({
-        tab: owner.tab, what, host: hostOf(top), text: ASKABLE[what],
-        target: what === 'openExternal' ? details.externalURL : undefined,
-        reply: (allow, remember) => {
-          if (remember && !isPrivate) this.sites.set(top, { permissions: { ...this.sites.get(top).permissions, [what]: allow } });
-          reply(allow);
-        },
-      });
+      return this.permit(owner, what, top, what === 'openExternal' ? details.externalURL : undefined).then(reply);
     });
     ses.setPermissionCheckHandler((wc, permission, origin, details) => {
       if (ALWAYS.has(permission)) return true;
@@ -113,7 +104,21 @@ export class Sessions {
     this.devices.attach(ses);
     this.share.attach(ses);
     checkSpelling(ses, this.settings);
+    this.passkeys.attach(ses);
+    if (!isPrivate && partition !== Suite.partition) this.push.attach(ses, partition);
     ses.on('will-download', (e, item, wc) => (wc && this.reads(wc) || item.getURLChain().some((u) => this.dangers.check(u)) ? e.preventDefault() : this.downloads.track(item, isPrivate, wc && this.tabFor(wc)?.win)));
+  }
+
+  /** What was decided for a site before, or what the person says now. */
+  permit({ tab, win }, what, top, target) {
+    const saved = this.sites.get(top).permissions?.[what];
+    if (saved !== undefined && !win.isPrivate) return Promise.resolve(saved);
+    return new Promise((reply) => {
+      win.ask({ tab, what, host: hostOf(top), text: ASKABLE[what], target, reply: (allow, remember) => {
+        if (remember && !win.isPrivate) this.sites.set(top, { permissions: { ...this.sites.get(top).permissions, [what]: allow } });
+        reply(allow);
+      } });
+    });
   }
 
   applySpelling() { for (const ses of this.known.values()) checkSpelling(ses, this.settings); }

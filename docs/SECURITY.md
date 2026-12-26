@@ -8,12 +8,13 @@ What we defend against, how, and which test or file shows it. Yggdrasil has not 
 |---|---|---|
 | A hostile website | To run code outside its tab, or read other sites | Chromium's sandbox and site isolation. Pages get no added APIs. |
 | A hostile website | To drive the interface | The interface is a separate view that loads only `ygg://ui`, has no network access, and ignores messages from any other frame. |
+| A hostile website | To pester you, or run unseen, through push messages | Only after you allow its notifications. A site that receives messages without showing them is named. Taking the permission back ends the subscription. |
 | A tracker | To recognise you across sites | Shields, third-party cookie removal, a separate session for each isolated world. |
 | A phishing or malware site | Your sign-ins, or to install something | A list of some 270,000 known sites, kept on the computer. The page isn't loaded, and downloads from there are refused. New sites take hours to be listed. |
 | Someone on the network | To read or change traffic | HTTPS first, encrypted DNS, downloads of updates checked against the release. |
 | A malicious extension | Your data | Signature check, permissions shown before any code runs, updates that ask for more wait for you, never in private windows. |
 | Someone with your files | Your passwords, addresses and cards | Encrypted with a key held by the system keychain, or by a master password through scrypt. |
-| A poisoned dependency | Everyone's computer | Five runtime dependencies, a lockfile, audits on every push, build steps pinned by commit. |
+| A poisoned dependency | Everyone's computer | Few runtime dependencies, a lockfile, audits on every push, build steps pinned by commit. |
 
 Not defended against: malware already running as you, someone using your unlocked computer, and flaws in Chromium that have no fix yet.
 

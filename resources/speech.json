@@ -1,0 +1,106 @@
+{
+ "base": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models",
+ "vad": {
+  "file": "silero_vad.onnx",
+  "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+  "bytes": 643854,
+  "licence": "Silero VAD, MIT"
+ },
+ "models": {
+  "en": {
+   "kind": "nemoCtc",
+   "file": "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2",
+   "sha256": "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b",
+   "bytes": 104337827,
+   "files": [
+    "model.int8.onnx",
+    "tokens.txt"
+   ],
+   "licence": "NVIDIA parakeet-tdt_ctc-110m, CC BY 4.0"
+  },
+  "de": {
+   "kind": "nemoCtc",
+   "file": "sherpa-onnx-nemo-stt_de_fastconformer_hybrid_large_pc-int8.tar.bz2",
+   "sha256": "600de1bd1d27a3e564805e8808ebd2487b949ce14a9e2ecf10aad41527597f6d",
+   "bytes": 104563862,
+   "files": [
+    "model.int8.onnx",
+    "tokens.txt"
+   ],
+   "licence": "NVIDIA stt_de_fastconformer_hybrid_large_pc, CC BY 4.0"
+  },
+  "es": {
+   "kind": "nemoCtc",
+   "file": "sherpa-onnx-nemo-fast-conformer-ctc-es-1424-int8.tar.bz2",
+   "sha256": "75053ea480a95eb9df7831cf085e016dbde34fb99d017a85faec964bef395b6f",
+   "bytes": 103489263,
+   "files": [
+    "model.int8.onnx",
+    "tokens.txt"
+   ],
+   "licence": "NVIDIA stt_es_fastconformer_hybrid_large_pc, CC BY 4.0"
+  },
+  "pt": {
+   "kind": "nemoCtc",
+   "file": "sherpa-onnx-nemo-stt_pt_fastconformer_hybrid_large_pc-int8.tar.bz2",
+   "sha256": "bf340af23de6e49550ee8eb83d6fc205d288aca18083a9bcec53e31b4a4f101b",
+   "bytes": 103316407,
+   "files": [
+    "model.int8.onnx",
+    "tokens.txt"
+   ],
+   "licence": "NVIDIA stt_pt_fastconformer_hybrid_large_pc, CC BY 4.0"
+  },
+  "fr": {
+   "kind": "canary",
+   "file": "sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8.tar.bz2",
+   "sha256": "7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9",
+   "bytes": 153692328,
+   "files": [
+    "encoder.int8.onnx",
+    "decoder.int8.onnx",
+    "tokens.txt"
+   ],
+   "licence": "NVIDIA canary-180m-flash, CC BY 4.0"
+  },
+  "any": {
+   "kind": "omnilingual",
+   "file": "sherpa-onnx-omnilingual-asr-1600-languages-300M-ctc-v2-int8-2026-02-05.tar.bz2",
+   "sha256": "951b32409aade32bd525310bb39e9666773ba3fc611a39e817f620936d76c631",
+   "bytes": 292313120,
+   "files": [
+    "model.int8.onnx",
+    "tokens.txt"
+   ],
+   "licence": "Meta Omnilingual ASR, Apache 2.0"
+  }
+ },
+ "languages": {
+  "en": "en",
+  "de": "de",
+  "es": "es",
+  "pt": "pt",
+  "fr": "fr",
+  "hi": "any",
+  "bn": "any",
+  "mr": "any",
+  "gu": "any",
+  "ta": "any",
+  "te": "any",
+  "kn": "any",
+  "ml": "any",
+  "pa": "any",
+  "ur": "any",
+  "it": "any",
+  "nl": "any",
+  "pl": "any",
+  "ru": "any",
+  "uk": "any",
+  "tr": "any",
+  "ar": "any",
+  "id": "any",
+  "vi": "any",
+  "ja": "any",
+  "ko": "any"
+ }
+}

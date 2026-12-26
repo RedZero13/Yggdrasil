@@ -3,9 +3,10 @@ import { app, call } from './state.js';
 import { drawPasswords } from './passwords.js';
 import { drawForms } from './forms.js';
 import { drawDevices } from './sync.js';
+import { collectionsBusy, drawCollections, nameNext } from './collections.js';
 import { locale } from '/shared/language.js';
 
-const VIEWS = { history: 'History', bookmarks: 'Bookmarks', later: 'Saved for later', downloads: 'Downloads', passwords: 'Passwords', forms: 'Addresses and cards', webapps: 'Web apps', devices: 'Other devices' };
+const VIEWS = { history: 'History', bookmarks: 'Bookmarks', collections: 'Collections', later: 'Saved for later', downloads: 'Downloads', passwords: 'Passwords', forms: 'Addresses and cards', webapps: 'Web apps', devices: 'Other devices' };
 const time = (t) => new Date(t).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 const day = (t) => {
   const d = new Date(t).toDateString();
@@ -40,6 +41,7 @@ export function library() {
     if (view === 'passwords') await drawPasswords({ list, tools, search, query, redraw: draw, current: () => mine === turn });
     else if (view === 'forms') await drawForms({ list, tools, search, query, redraw: draw, current: () => mine === turn });
     else if (view === 'devices') await drawDevices({ list, query, current: () => mine === turn });
+    else if (view === 'collections') drawCollections({ list, tools, query, redraw: draw });
     else if (view === 'history') {
       const items = await call('history', query);
       if (mine !== turn) return;
@@ -85,5 +87,5 @@ export function library() {
   }
   function go(id) { if (VIEWS[id]) { view = id; app.section.library = id; query = ''; search.value = ''; draw(); body.scrollTop = 0; } }
   draw();
-  return { el, focus: () => search.focus(), go, update: () => { if (!['history', 'passwords', 'forms', 'devices'].includes(view)) draw(); }, passwords: () => { if (['passwords', 'forms'].includes(view) && !list.querySelector('.edit')) draw(); }, sync: () => { if (view === 'devices') draw(); }, destroy() {} };
+  return { el, focus: () => search.focus(), go, update: () => { if (!['history', 'passwords', 'forms', 'devices'].includes(view) && !(view === 'collections' && collectionsBusy())) draw(); }, name: (id) => { nameNext(id); if (view === 'collections') draw(); }, passwords: () => { if (['passwords', 'forms'].includes(view) && !list.querySelector('.edit')) draw(); }, sync: () => { if (view === 'devices') draw(); }, destroy() {} };
 }

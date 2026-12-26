@@ -68,7 +68,27 @@ English in the code is the source. `src/shared/lang/*.json` maps what the Englis
 
 ## Sites that keep running
 
-`stay.js` keeps chosen sites alive in hidden views after their tab closes, because Electron has no web push.
+`stay.js` keeps chosen sites alive in hidden views after their tab closes, for sites that don't send push messages.
+
+## Notifications from closed sites
+
+Electron leaves out Chromium's web push, which goes through Google. `push/service.js` keeps one connection to Mozilla's push service (the setting can name another) and speaks the protocol Firefox does. It opens when the first site subscribes and closes when the last one is gone. `push/open.js` decrypts messages (RFC 8291). `preload/push.cjs` gives pages and service workers `pushManager`, and `preload/worker.cjs` gives service workers their events, `showNotification` and `clients.openWindow`. A message starts the site's service worker through Electron's `startWorkerForScope`, with no page. What a worker may do is decided from the scope Electron reports, not from what it says. A window opens only while a click on its notification is being handled, and once.
+
+## Captions and dictation
+
+`studio.js` is a hidden page of ours that receives a tab's sound or the microphone and turns it into 16 kHz samples. `speech-worker.js`, a worker thread, finds speech in them and recognises it with sherpa-onnx, as WebAssembly. Models are listed in `resources/speech.json` with their hashes, fetched after asking, and checked. Sites get a `SpeechRecognition` that returns words only.
+
+## Playing on a TV
+
+`cast/find.js` looks for Chromecasts (mDNS) and other televisions (SSDP) while the list is open. `cast/google.js` speaks the Cast protocol and `cast/upnp.js` UPnP's. A tab or the screen is recorded by the same hidden page and served from `cast/serve.js`, which answers only addresses with a random key, only while casting. `native/AirPlay.swift` is a small macOS player with Apple's AirPlay button, built when packing on a Mac.
+
+## Passkeys on a phone
+
+`passkeys/` follows FIDO's hybrid transport (caBLE 2): a QR code carries a one-time key, the phone proves it's near with a Bluetooth advert that only that key decodes, and both then talk through the relay the phone names, end to end encrypted. The page's address is taken from the frame, never from the page, and the site it asks for must match it.
+
+## Collections
+
+`shared/collections.js` holds what one is and how two devices' versions join. They live with bookmarks in `saved.json` and sync with them.
 
 ## Moving in
 

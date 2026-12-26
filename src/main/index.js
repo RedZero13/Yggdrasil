@@ -17,6 +17,12 @@ import { Watch } from './watch.js';
 import { Suite, SUITE } from './suite.js';
 import { Forms } from './forms.js';
 import { Translate } from './translate.js';
+import { Speech } from './speech.js';
+import { Studio } from './studio.js';
+import { Cast } from './cast/index.js';
+import { Collections } from './collections.js';
+import { Push } from './push/index.js';
+import { Passkeys } from './passkeys/index.js';
 import { Dangers } from './dangers.js';
 import { EDITION, Updates, engineDate } from './updates.js';
 import { Notes } from './notes.js';
@@ -116,7 +122,8 @@ class Browser {
     this.history = new History(store('history', {}));
     this.icons = store('icons', {});
     this.session = store('session', { spaces: [{ id: 'main', name: 'Personal', hue: null, isolated: false }], windows: [] });
-    this.saved = store('saved', { bookmarks: [], later: [], tasks: [], note: '' });
+    this.saved = store('saved', { bookmarks: [], later: [], tasks: [], note: '', collections: [] });
+    this.collections = new Collections(this);
     this.saved.data.snoozed ??= [];
     this.commands = new Commands(this);
     this.pages = new Pages(this);
@@ -145,6 +152,9 @@ class Browser {
     } });
     this.passwords = new Passwords(this, store('passwords', {}), store('never', []));
     this.translate = new Translate(this, { store: store('translate', { always: [], never: [] }), dir: path.join(dir, 'yggdrasil', 'languages'), list: path.join(ROOT, 'resources/languages.json'), languages: app.getPreferredSystemLanguages(), download: (url) => net.fetch(url, { credentials: 'omit' }) });
+    this.studio = new Studio();
+    this.cast = new Cast(this, { studio: this.studio, fetch: (url, o) => globalThis.fetch(url, { redirect: 'error', signal: AbortSignal.timeout(6000), ...o }) }); // Straight to the television, past any proxy.
+    this.speech = new Speech(this, { dir: path.join(dir, 'yggdrasil', 'speech'), list: path.join(ROOT, 'resources/speech.json'), studio: this.studio, languages: app.getPreferredSystemLanguages(), download: (url, signal) => net.fetch(url, { credentials: 'omit', signal }) });
     this.forms = new Forms(this, this.passwords.vault);
     this.notes = new Notes(this, store('notes', {}));
     this.sync = new Sync(this, store('sync', {}), { keychain, dir: path.join(dir, 'yggdrasil', 'sync'), onStatus: (s) => this.broadcast('sync', s) });
@@ -157,7 +167,9 @@ class Browser {
     this.tabFor = (wc) => this.tabsByContents.get(wc.id);
     this.share = new Share(this.tabFor);
     this.devices = new Devices(this.tabFor, this.settings);
-    this.sessions = new Sessions({ settings: this.settings, share: this.share, devices: this.devices, shields: this.shields, dangers: this.dangers, sites: this.sites, stats: this.stats, downloads: this.downloads, tabFor: this.tabFor, guests: (partition) => this.extensions.requests(partition), reads: (wc) => this.watch.readers.has(wc.id) });
+    this.passkeys = new Passkeys(this);
+    this.push = new Push(this, store('push', {}));
+    this.sessions = new Sessions({ passkeys: this.passkeys, push: this.push, settings: this.settings, share: this.share, devices: this.devices, shields: this.shields, dangers: this.dangers, sites: this.sites, stats: this.stats, downloads: this.downloads, tabFor: this.tabFor, guests: (partition) => this.extensions.requests(partition), reads: (wc) => this.watch.readers.has(wc.id) });
     const get = this.sessions.get.bind(this.sessions);
     this.sessions.get = (partition) => {
       const isNew = !this.sessions.known.has(partition);
@@ -183,12 +195,13 @@ class Browser {
     const args = [...early.splice(0), ...process.argv.slice(1)];
     this.keepSession = true; // Until a normal window opens, last time's tabs stay as they were.
     // Started with the computer, nothing opens. Without a site to keep running, there'd be nothing to start for.
-    const quiet = this.stay.list.length > 0 && (args.includes('--quiet') || (mac && app.getLoginItemSettings().wasOpenedAtLogin));
+    const quiet = this.stay.needed && (args.includes('--quiet') || (mac && app.getLoginItemSettings().wasOpenedAtLogin));
     // Started from a web app's own icon, only that app opens.
     if (args.some((a) => HTTP.test(a) || isFile(a)) || !this.webapps.get(appIn(args)) && !quiet) this.normalWindow();
     this.started = true;
     if (this.windows.size || !quiet) openLinks(this, args);
     this.stay.start();
+    this.push.start();
     setTimeout(() => this.stay.check(), quiet ? 0 : 4000);
     this.profiles.started();
 
@@ -211,6 +224,7 @@ class Browser {
     this.extensions.start();
     this.suite.start();
     powerMonitor.on('suspend', () => this.flush());
+    powerMonitor.on('resume', () => setTimeout(() => this.push.service.wake(), 3000));
   }
 
   serveUi() {
@@ -229,7 +243,7 @@ class Browser {
         'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'",
       } });
     });
-    ses.setPermissionRequestHandler((_wc, _p, reply) => reply(false));
+    this.studio.attach(ses);
     ses.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(ygg|devtools|data):/.test(d.url) }));
   }
 
@@ -259,6 +273,15 @@ class Browser {
     const { width, height } = from.win.getNormalBounds();
     from.letGo(tab);
     if (to) { to.takeIn(tab, before); to.win.focus(); } else this.newWindow({ tab, saved: { bounds: { width, height, ...at }, spaceId: tab.spaceId } });
+  }
+
+  /** Several tabs to another window, or one of their own, in their order. */
+  handOverAll(tabs, from, { to = null, before = null, at = null } = {}) {
+    if (!to && tabs.length >= from.tabs.length) return; // They have a window of their own already.
+    const [first, ...rest] = tabs;
+    this.handOver(first, from, { to, before, at });
+    const w = this.tabsByContents.get(first.view?.webContents.id)?.win ?? [...this.windows].find((x) => x.get(first.id));
+    if (w && w !== from) for (const t of rest) this.handOver(t, from, { to: w, before });
   }
 
   windowClosing(w) {
@@ -362,6 +385,8 @@ class Browser {
 
   // ── Settings ──────────────────────────────────────────────────────────
 
+  /** The interface's language, for pages of the browser's own that set it on themselves. */
+  lang() { return pickLanguage(this.settings.get('look.language'), app.getPreferredSystemLanguages()); }
   dark() {
     const t = this.settings.get('look.theme');
     return t === 'system' ? nativeTheme.shouldUseDarkColors : t === 'dark';
@@ -393,6 +418,8 @@ class Browser {
     if (key === 'forms.spelling' || key === 'forms.languages') this.sessions.applySpelling();
     if (key === 'stay.login') { if (process.env.YGG_TEST) this.atLogin = this.settings.get(key); else startAtLogin(this.settings.get(key)); }
     if (key.startsWith('translate.')) { if (!this.settings.get('translate.on')) { for (const { tab, win } of this.tabsByContents.values()) if (tab.translated) this.translate.stop(tab, win); this.translate.close(); } this.refreshAll(); }
+    if (key.startsWith('push.')) { this.push.start(); this.stay.check(); }
+    if (key.startsWith('speech.')) for (const w of this.windows) this.speech.draw(w);
     if (key === 'ai.show' && this.settings.get(key) !== aiAtStart) this.broadcast('notice', { text: 'Sites follow when they’re reloaded. The engine’s own AI functions need a restart.', action: { label: 'Restart', command: 'app.relaunch' } });
     if (key === 'updates.channel') this.updates.moved();
     if (key === 'look.radius') for (const { tab } of this.tabsByContents.values()) tab.view?.setBorderRadius(this.settings.get('look.radius'));
@@ -475,14 +502,14 @@ class Browser {
   savedForUi() {
     const icon = (x) => ({ ...x, icon: this.icon(x.url) });
     const { bookmarks, later, tasks, note, snoozed } = this.saved.data;
-    return { bookmarks: bookmarks.map(icon), later: later.map(icon), tasks, note, snoozed: snoozed.map(icon), suite: this.suite.keeps() };
+    return { bookmarks: bookmarks.map(icon), later: later.map(icon), tasks, note, snoozed: snoozed.map(icon), collections: this.collections.list.map((c) => ({ ...c, items: c.items.map(icon) })), suite: this.suite.keeps() };
   }
 
   /** Every page in this world, in a folder named after today. */
-  bookmarkAll(w) {
+  bookmarkAll(w, tabs = w.inSpace()) {
     if (w.isPrivate) return;
     const folder = say(`Tabs, ${new Date().toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' })}`);
-    const fresh = w.inSpace().filter((t) => !t.page && HTTP.test(t.url) && !this.isBookmarked(t.url));
+    const fresh = tabs.filter((t) => !t.page && HTTP.test(t.url) && !this.isBookmarked(t.url));
     for (const t of fresh) this.bookmarks.push({ id: randomUUID(), url: t.url, title: t.title || t.url, folder, at: Date.now(), home: false });
     w.send('notice', { text: fresh.length ? `${fresh.length} ${fresh.length === 1 ? 'tab' : 'tabs'} bookmarked.` : 'These are all bookmarked already.' });
     this.savedChanged();
@@ -667,7 +694,7 @@ class Browser {
   async clearData({ since = 0, history = false, site = false, suite = false }) {
     if (suite && Suite.partition) await this.sessions.clear([Suite.partition]);
     if (history) { this.closedWindows = []; for (const w of this.windows) if (!w.isPrivate) w.closed = []; this.history.clear(since); if (!since) { this.icons.data = {}; this.icons.save(); } }
-    if (site) await this.sessions.clear(this.partitions());
+    if (site) { this.push.drop(() => true); await this.sessions.clear(this.partitions()); }
   }
 
   flush() { this.suite.flush?.(); for (const s of Object.values(this.stores)) s.flush(); }
@@ -707,6 +734,8 @@ class Browser {
   }
 
   async shutdown() {
+    this.speech.stopAll();
+    this.cast.close();
     this.suite.quit();
     this.profiles.stopped();
     this.updates.alone(!this.profiles.othersRunning);
@@ -749,13 +778,15 @@ function openLinks(b, args) {
   return w;
 }
 const str = (v, max = 5000) => String(v ?? '').slice(0, max);
+/** A drag can carry several tabs: their ids, with commas between. */
+const several = (ids) => str(ids, 100_000).split(',').filter(Boolean);
 
 const api = (b) => ({
   ...b.suite.api(),
   boot: (w) => ({
     state: w.state(), settings: b.settings.all(), dark: b.dark(), saved: b.savedForUi(), downloads: b.downloads.list(), engines: b.engines().map(({ id, name, bang }) => ({ id, name, bang })),
     commands: b.commands.list(), version: app.getVersion(), chrome: process.versions.chrome, updates: { ...b.updates.status, supported: b.updates.supported, edition: EDITION, engineDate: engineDate() }, drm: b.drm.status,
-    watch: b.watch.forUi(), webapps: b.webapps.list(), suite: b.suite.boot(), picture: b.pictureAt(), scale: b.scale(), language: pickLanguage('system', app.getPreferredSystemLanguages()),
+    watch: b.watch.forUi(), casting: b.cast.forUi(), speech: b.speech.forUi(), webapps: b.webapps.list(), suite: b.suite.boot(), picture: b.pictureAt(), scale: b.scale(), language: pickLanguage('system', app.getPreferredSystemLanguages()),
   }),
   words: (_w, lang) => wordsOf(lang),
   layout: (w, l) => { if (Array.isArray(l?.panes)) w.setLayout({ panes: l.panes.slice(0, 2), overlay: !!l.overlay, panel: l.panel ?? null }); },
@@ -777,14 +808,16 @@ const api = (b) => ({
   sleep: (w, id) => w.sleep(id),
   reopen: (w, i) => w.reopen(i),
   move: (w, id, before, space) => {
-    const from = w.get(id) ? w : [...b.windows].find((x) => x.get(id));
-    if (from === w) w.move(id, before, space); else if (from) b.handOver(from.get(id), from, { to: w, before });
+    const ids = several(id);
+    if (ids.includes(before)) return;
+    const from = w.get(ids[0]) ? w : [...b.windows].find((x) => x.get(ids[0]));
+    if (from === w) for (const x of ids) w.move(x, before, space); else if (from) b.handOverAll(ids.map((x) => from.get(x)).filter(Boolean), from, { to: w, before });
   },
   /** Dragged out of its window and let go somewhere else on the screen. */
   tearOff: (w, id, x, y) => {
     const { x: l, y: t, width, height } = w.win.getBounds();
     if (![x, y].every(Number.isFinite) || (x >= l && x <= l + width && y >= t && y <= t + height)) return;
-    b.handOver(w.get(id), w, { at: { x: Math.round(x - 120), y: Math.round(Math.max(0, y - 20)) } });
+    b.handOverAll(several(id).map((x) => w.get(x)).filter(Boolean), w, { at: { x: Math.round(x - 120), y: Math.round(Math.max(0, y - 20)) } });
   },
   trailMenu: (w, way, at) => w.trailMenu(way === 'back' ? 'back' : 'forward', at),
   marksMenu: (w, o) => w.marksMenu({ path: typeof o?.path === 'string' ? o.path : null, from: Number(o?.from) || 0, at: o?.at }),
@@ -799,10 +832,12 @@ const api = (b) => ({
     if (next) { x.folder = next.folder; list.splice(list.indexOf(next), 0, x); } else { delete x.folder; list.push(x); }
     b.savedChanged();
   },
-  markTab: (w, id) => { const t = w.get(id); const url = t && (readerSource(t.url) ?? t.url); if (!HTTP.test(url ?? '') || t.page || b.isBookmarked(url)) return; b.bookmarks.push({ id: randomUUID(), url, title: t.title || url, at: Date.now(), home: false }); b.savedChanged(); b.refreshAll(); },
+  markTab: (w, ids) => several(ids).forEach((id) => { const t = w.get(id); const url = t && (readerSource(t.url) ?? t.url); if (!HTTP.test(url ?? '') || t.page || b.isBookmarked(url)) return; b.bookmarks.push({ id: randomUUID(), url, title: t.title || url, at: Date.now(), home: false }); b.savedChanged(); b.refreshAll(); }),
   tabMenu: (w, id) => w.tabMenu(id),
+  pick: (w, ids) => w.pick([ids].flat().map((x) => str(x, 60))),
+  tabsDo: (w, what) => { if (['close', 'group', 'bookmark'].includes(what)) w.together(what, w.chosen()); },
   groupMenu: (w, id) => w.groupMenu(id),
-  group: (w, ids, into, look) => w.group([ids].flat(), into, { name: str(look?.name, 40) }),
+  group: (w, ids, into, look) => w.group([ids].flat().flatMap(several), into, { name: str(look?.name, 40) }),
   editGroup: (w, id, { name, hue, folded }) => w.editGroup(id, { ...(name !== undefined && { name: str(name, 40) }), ...(Number.isFinite(hue) && { hue }), ...(folded !== undefined && { folded: !!folded }) }),
   ungroup: (w, id) => w.ungroup(id),
   closeGroup: (w, id) => w.inGroup(id).forEach((t) => w.close(t.id)),
@@ -930,6 +965,25 @@ const api = (b) => ({
   untranslate: (w) => b.translate.stop(w.current, w),
   rememberLanguage: (_w, language, what) => b.translate.remember(str(language), what),
   forgetLanguages: () => b.translate.forget(),
+  addCollection: (w, o) => (w.isPrivate ? null : b.collections.add(o?.tabs ? w : null, null, o?.tabs ? w.pagesOf(w.inSpace()) : [])),
+  editCollection: (_w, id, patch) => b.collections.edit(id, patch ?? {}),
+  editCollected: (_w, id, item, patch) => b.collections.editItem(id, item, patch ?? {}),
+  removeCollection: (w, id) => b.collections.remove(w, id),
+  openCollection: (w, id) => b.collections.open(w, id),
+  copyCollection: (w, id) => b.collections.copy(w, id),
+  push: () => b.push.forUi(),
+  dropPush: (_w, host) => b.push.drop((s) => new URL(s.scope).host === host),
+  passkeyChoose: (w, how) => b.passkeys.choose(w, how),
+  passkeyAccount: (w, id) => b.passkeys.picked(w, id),
+  castTo: (w, id, what) => { b.cast.start(w, str(id, 200), what); },
+  castDo: (_w, what, value) => b.cast.control(what, value),
+  castClose: () => b.cast.closeList(),
+  airplayVideo: (w) => b.cast.airplayVideo(w),
+  airplayMirror: () => b.cast.mirror(),
+  airplaySafari: () => b.cast.safari(),
+  stopSpeech: () => b.speech.stop(),
+  speechKept: () => b.speech.kept(),
+  forgetSpeech: () => b.speech.forget(),
   forms: () => b.forms.list(),
   formOptions: (w) => b.forms.options(w),
   fillForm: (w, id) => b.forms.fill(w, id),
@@ -1125,7 +1179,7 @@ else {
       return {
         harden: { seed: on && settings.get('shields.fingerprint') ? shields.noiseSeed(top) : null, gpc: settings.get('privacy.gpc') },
         drm: !browser.drm.on,
-        ...(on ? shields.cosmetics(url, null) : null), css: url === top ? sites.get(top).css : undefined, cosmetic: on, swipe: (mac || !!process.env.YGG_SWIPE) && url === top && !!tab && settings.get('tabs.swipe'), standalone: !!tab?.win.webapp, notes: sites.get(top).permissions?.notifications === true,
+        ...(on ? shields.cosmetics(url, null) : null), css: url === top ? sites.get(top).css : undefined, cosmetic: on, swipe: (mac || !!process.env.YGG_SWIPE) && url === top && !!tab && settings.get('tabs.swipe'), standalone: !!tab?.win.webapp, speech: url === top && !!tab && settings.get('speech.sites'), phones: !!tab && browser.passkeys.on, notes: sites.get(top).permissions?.notifications === true,
       };
     };
     ipcMain.on('page:boot', (e, claimed) => {
@@ -1142,6 +1196,34 @@ else {
       const kept = browser.stay.list.find((s) => s.host === browser.stay.hostOfContents(e.sender));
       if (kept) browser.stay.reveal(kept);
       else if (o) { if (o.win.win.isMinimized()) o.win.win.restore(); o.win.win.show(); o.win.win.focus(); o.win.activate(o.tab.id); }
+    });
+    // The browser's own helper pages: the studio, and captions.
+    ipcMain.on('helper', (e, name, data) => {
+      if (!e.senderFrame?.url.startsWith('ygg://ui/')) return;
+      if (browser.studio.owns(e.sender)) { browser.studio.message(name, data); return; }
+      const w = browser.speech.captionsOf(e.sender);
+      if (!w) return;
+      if (name === 'ready') browser.speech.draw(w);
+      if (name === 'captions-off') { browser.speech.captionsOff(w); w.focusContent(); }
+      if (name === 'captions-place') browser.setSetting('speech.place', browser.settings.get('speech.place') === 'top' ? 'bottom' : 'top');
+    });
+    ipcMain.handle('page:push', (e, scope, m) => {
+      const owner = browser.tabsByContents.get(e.sender.id);
+      const at = e.senderFrame === e.sender.mainFrame && URL.canParse(scope) ? new URL(scope) : null;
+      if (!owner || !browser.push.on || !at || at.origin !== e.senderFrame.origin || !m) return null;
+      return browser.push.page({ partition: owner.win.partition(owner.tab), scope: at.href, owner }, m);
+    });
+    ipcMain.handle('page:passkey', (e, kind, o) => {
+      const owner = browser.tabsByContents.get(e.sender.id);
+      if (!owner || !e.senderFrame || !o || typeof o !== 'object') return { native: true };
+      return browser.passkeys.start(owner, e.senderFrame, kind, o).catch((err) => { console.warn('Passkey:', err.message); return { native: true }; });
+    });
+    ipcMain.on('page:passkey-stop', (e) => { if (browser.passkeys.now?.tab.view?.webContents === e.sender) browser.passkeys.stop(); });
+    ipcMain.on('page:speech', (e, m) => {
+      const o = browser.tabsByContents.get(e.sender.id);
+      if (!o || e.senderFrame !== e.sender.mainFrame || !Number.isInteger(m?.id)) return; // Embedded pages can't listen in the site's name.
+      if (m.do === 'start') browser.speech.site(o, e.sender, { id: m.id, lang: str(m.lang, 40), continuous: !!m.continuous, interim: !!m.interim }).catch(console.error);
+      else browser.speech.siteStop(e.sender, m.id, m.do === 'abort');
     });
     ipcMain.on('page:dirty', (e) => { const o = browser.tabsByContents.get(e.sender.id); if (o) o.tab.dirty = true; });
 
@@ -1176,7 +1258,7 @@ else {
   app.on('open-file', (e, file) => { e.preventDefault(); openLinks(browser, [file]); });
   app.on('open-url', (e, url) => { e.preventDefault(); openLinks(browser, [url]); });
   app.on('activate', () => { if (browser?.started && !browser.windows.size) browser.normalWindow(); });
-  app.on('window-all-closed', () => { if (browser?.stay.list.length) browser.stay.check(); else if (!mac) app.quit(); });
+  app.on('window-all-closed', () => { if (browser?.stay.needed) browser.stay.check(); else if (!mac) app.quit(); });
   app.on('web-contents-created', (_e, wc) => wc.on('will-attach-webview', (ev) => ev.preventDefault()));
   // Routers and test servers on this network sign for themselves. Only those can be let through, one certificate at a time, until quit.
   app.on('certificate-error', (e, wc, url, _err, cert, done) => {

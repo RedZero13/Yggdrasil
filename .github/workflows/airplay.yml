@@ -1,0 +1,20 @@
+# The AirPlay player is Swift, which only a Mac can build. Checked where Macs are free to use: the public repository.
+name: AirPlay player
+on:
+  workflow_dispatch:
+  push: { paths: ['native/**', '.github/workflows/airplay.yml'] }
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.repository.visibility == 'public'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: for cpu in arm64 x86_64; do xcrun swiftc -O -warnings-as-errors -target $cpu-apple-macos12.0 native/AirPlay.swift -o "airplay-$cpu"; done
+      - run: ./airplay-arm64 --check
+      - name: Open it with a film for a few seconds
+        run: |
+          (sleep 6) | ./airplay-arm64 file:///System/Library/none.mov Test 0 2> said.txt & pid=$!
+          sleep 3; kill -0 $pid; wait $pid || true; cat said.txt

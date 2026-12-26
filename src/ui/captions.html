@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Live captions</title>
+<style>
+  @font-face { font-family: Atkinson; src: url(fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2) format('woff2'); font-weight: 200 800; }
+  html, body { height: 100%; margin: 0; background: transparent; }
+  body { font: 500 calc(20px * var(--size, 1))/1.4 Atkinson, system-ui, sans-serif; color: #fff; }
+  #box { display: flex; gap: 10px; align-items: center; box-sizing: border-box; height: 100%; padding: 8px 8px 8px 18px; border-radius: 12px; background: rgb(12 16 15 / .9); }
+  #words { margin: 0; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 2.8em; overflow: hidden; text-wrap: pretty; overflow-wrap: anywhere; }
+  #words.wait { color: #c3cdca; }
+  button { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #fff; cursor: pointer; }
+  button:hover { background: rgb(255 255 255 / .16); }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  @media (forced-colors: active) { #box { border: 1px solid CanvasText; } }
+</style>
+<body>
+<section id="box" aria-label="Live captions"><p id="words"><span></span></p><button id="place"></button><button id="close"></button></section>
+<script type="module" src="captions.js"></script>
+</body>
+</html>

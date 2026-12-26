@@ -10,13 +10,13 @@ const PLACES = [
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60_000); return m < 1 ? 'just now' : m < 60 ? count(m, 'minute') + ' ago' : m < 1440 ? count(Math.round(m / 60), 'hour') + ' ago' : count(Math.round(m / 1440), 'day') + ' ago'; };
 const input = (label, props = {}) => h('input', { type: 'text', 'aria-label': label, placeholder: label, spellcheck: 'false', autocomplete: 'off', ...props });
 
-function drawing(text) {
+export function drawing(text, label = 'QR code that connects a phone. The code below it does the same.') {
   const grid = qr(text);
   const n = grid.length + 8;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'QR code that connects a phone. The code below it does the same.');
+  svg.setAttribute('aria-label', label);
   const path = document.createElementNS(svg.namespaceURI, 'path');
   path.setAttribute('d', grid.flatMap((r, y) => r.flatMap((on, x) => (on ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []))).join(''));
   svg.append(path);

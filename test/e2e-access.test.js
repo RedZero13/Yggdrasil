@@ -21,6 +21,7 @@ before(async () => {
     b.saved.data.snoozed.push({ id: 's', url: 'http://b.org/', title: 'Snoozed', spaceId: b.spaces[0].id, until: Date.now() + 9e6 });
     const item = { at: Date.now(), read: false, url: 'http://a.org/', title: 'A site', more: [] };
     b.watch.items.push({ ...item, id: '1', kind: 'change', headline: 'Price down: £5 to £4', total: 2, diff: [{ under: 'Price', was: '£5', now: '£4' }] }, { ...item, id: '2', kind: 'post', headline: 'A post', more: ['About it'] });
+    b.saved.data.collections = [{ id: 'c', name: 'Trip', note: 'June', changed: 1, items: [{ id: '1', url: 'http://a.org/', title: 'A', note: 'First', at: 1 }, { id: '2', url: 'http://c.org/', title: 'Sea', at: 1 }] }];
     b.savedChanged();
     b.watch.changed();
   });
@@ -61,6 +62,11 @@ const SCREENS = {
     await k.ui.locator('.devices').getByText('Meter').waitFor();
   },
   library: () => k.call('command', 'open.bookmarks'),
+  collections: async () => { await k.call('command', 'open.collections'); const f = k.ui.locator('.collection .folder'); await f.waitFor(); if (await f.getAttribute('aria-expanded') === 'false') await f.click(); await k.ui.getByRole('button', { name: 'Write a note for Sea' }).click(); },
+  'several tabs': () => k.call('command', 'tab.all'),
+  ...Object.fromEntries([['scan', { phase: 'scan', code: { size: 21, path: 'M0 0h7v7h-7z' } }], ['failed', { phase: 'failed', why: 'No Bluetooth.' }]].map(([id, x]) => [`passkey, ${id}`, () => k.main((_e, m) => globalThis.yggBrowser.lastWindow.send('passkey', { kind: 'get', host: 'a.org', code: null, why: null, ...m }), x)])),
+  'passkey accounts': () => k.main(() => globalThis.yggBrowser.lastWindow.send('passkeyAccounts', { host: 'a.org', items: [{ id: 'x', name: 'Ada' }, { id: 'y', name: 'Grace' }] })),
+  cast: async () => { await k.call('command', 'tab.next'); await k.call('command', 'page.cast'); },
   bar: () => k.call('command', 'bar.open'),
   worlds: () => k.ui.locator('.space').first().click(),
   'new world': () => k.call('command', 'space.new'),

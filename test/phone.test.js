@@ -117,7 +117,7 @@ test('Shields can be turned off for one site', async () => {
 });
 
 test('every screen passes the accessibility rules, light and dark', async () => {
-  const saved = JSON.stringify({ bookmarks: [{ id: 'a', url: 'https://a.example/', title: 'A', at: 1, home: true }, { id: 'b', url: 'https://b.example/', title: 'B', at: 1, folder: 'Trips' }], later: [{ id: 'c', url: 'https://c.example/', title: 'C', at: 1 }], tasks: [{ id: 't', text: 'Late', due: 1000, done: false }, { id: 'u', text: 'Done', due: null, done: true }], note: 'x' });
+  const saved = JSON.stringify({ collections: [{ id: 'k', name: 'Trip', note: 'June', changed: 1, items: [{ id: '1', url: 'https://a.example/', title: 'A', note: 'First', at: 1 }] }], bookmarks: [{ id: 'a', url: 'https://a.example/', title: 'A', at: 1, home: true }, { id: 'b', url: 'https://b.example/', title: 'B', at: 1, folder: 'Trips' }], later: [{ id: 'c', url: 'https://c.example/', title: 'C', at: 1 }], tasks: [{ id: 't', text: 'Late', due: 1000, done: false }, { id: 'u', text: 'Done', due: null, done: true }], note: 'x' });
   await Promise.all([false, true].map(async (dark) => {
     const p = await phone({ kept: { saved, history: JSON.stringify({ 'https://h.example/': { t: 'H', n: 1, at: Date.now() } }) }, dark });
     try {
@@ -126,7 +126,7 @@ test('every screen passes the accessibility rules, light and dark', async () => 
       await audit(p, at('home')); await p.press('Remove sites'); await audit(p, at('home, removing')); await p.press('Done');
       await p.press('Search or enter address'); await p.page.keyboard.type('a.ex'); await audit(p, at('address')); await p.say('back');
       await p.press('Menu'); await audit(p, at('menu')); await p.press('Bookmarks, later and history');
-      for (const v of ['Bookmarks', 'Later', 'History']) { await p.page.locator('dialog').getByRole('button', { name: v, exact: true }).click(); await audit(p, at(v)); }
+      for (const v of ['Bookmarks', 'Collections', 'Later', 'History']) { await p.page.locator('dialog').getByRole('button', { name: v, exact: true }).click(); await audit(p, at(v)); }
       await p.say('back');
       await p.press(/^Tabs/); await audit(p, at('tabs')); await p.press('Private'); await audit(p, at('private tabs')); await p.press('Other devices'); await audit(p, at('other devices')); await p.say('back');
       await p.press('Menu'); await p.press('Settings'); await audit(p, at('settings'));
