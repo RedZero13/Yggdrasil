@@ -108,8 +108,7 @@ test('a page gets only the device that was picked, and it can be taken back', as
   await title('Device');
   await k.main(() => globalThis.yggBrowser.setSetting('privacy.devices', false));
   await k.page(`window.kind = 'usb'`);
-  await click('button');
-  await until(async () => (await k.current()).title.startsWith('No: '), 'turned off, it never asks');
+  await until(async () => { await click('button'); return (await k.current()).title.startsWith('No: '); }, 'turned off, it never asks'); // Clicks before the page is drawn go nowhere.
   assert.equal(await form.count(), 0);
   await k.main(() => globalThis.yggBrowser.setSetting('privacy.devices', true));
 });
