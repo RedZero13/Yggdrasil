@@ -172,7 +172,7 @@ final class Home: UIViewController {
     }
     /// The address without the parts that only follow people around, or nil if it had none.
     func clean(_ url: String) -> String? {
-        guard let tracking, let q = url.firstIndex(of: "?") else { return nil }
+        guard let tracking, let q = url.firstIndex(of: "?"), !url[..<q].contains("#") else { return nil }
         let end = url[q...].firstIndex(of: "#") ?? url.endIndex
         let parts = url[url.index(after: q)..<end].split(separator: "&", omittingEmptySubsequences: false)
         let kept = parts.filter { let name = String($0.prefix { $0 != "=" }); return tracking.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) == nil }

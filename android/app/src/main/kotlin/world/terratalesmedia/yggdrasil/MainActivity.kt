@@ -205,7 +205,7 @@ class MainActivity : Activity() {
     /** The address without the parts that only follow people around, or null if it had none. */
     fun clean(url: String): String? {
         val re = tracking ?: return null
-        val q = url.indexOf('?'); if (q < 0) return null
+        val q = url.indexOf('?'); if (q < 0 || '#' in url.substring(0, q)) return null
         val end = url.indexOf('#', q).let { if (it < 0) url.length else it }
         val parts = url.substring(q + 1, end).split('&')
         val kept = parts.filter { !re.matches(it.substringBefore('=')) }

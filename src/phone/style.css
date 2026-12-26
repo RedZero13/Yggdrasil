@@ -79,7 +79,7 @@ dialog #toasts:not(:empty) { position: sticky; bottom: 0; order: 9; background: 
 .top h1 { font-size: 1.875rem; line-height: 1.15; letter-spacing: -.022em; font-weight: 640; }
 .date { color: var(--soft); margin-top: 5px; text-wrap: pretty; }
 .field { display: flex; align-items: center; gap: 12px; width: 100%; height: 58px; padding: 0 18px; background: var(--raised); border-radius: min(calc(var(--radius) + 6px), 20px); box-shadow: var(--shadow); color: var(--soft); font-size: 1.0625rem; }
-.launch { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(64px, 4.6rem), 1fr)); gap: 12px 4px; }
+.launch { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(64px, 4rem), 1fr)); gap: 12px 4px; }
 .extra:empty { display: none; }
 .launcher { display: grid; gap: 6px; }
 .launcher .quiet { justify-self: end; font-size: .875rem; }

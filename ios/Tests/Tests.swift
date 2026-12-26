@@ -42,6 +42,12 @@ final class Tests: XCTestCase {
         XCTAssertNil(h.clean("https://a.test/#?fbclid=3"))
     }
 
+    func testHasAReasonForEveryFailure() {
+        for code in -4000 ... 0 { XCTAssertFalse(Page.why(code).isEmpty) }
+        for code in [NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorClientCertificateRequired] { XCTAssertEqual(Page.why(code), "certificate") }
+        XCTAssertEqual(Page.why(NSURLErrorCannotConnectToHost), "connect")
+    }
+
     func testLocksAndUnlocks() throws {
         let k = Keep()
         let locked = try k.lock("Tides and moons")

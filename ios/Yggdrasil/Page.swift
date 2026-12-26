@@ -224,17 +224,19 @@ extension Page: WKNavigationDelegate {
         let at = (err.userInfo[NSURLErrorFailingURLErrorKey] as? URL).map(Address.outside) ?? url
         let was = wentHttps
         wentHttps = nil
+        tell("failed", ["url": at, "why": Page.why(err.code), "http": was.map { "https" + $0.dropFirst(4) == at ? $0 : "" } ?? ""])
+    }
+    static func why(_ code: Int) -> String {
         let why: String
-        switch err.code {
+        switch code {
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorNotConnectedToInternet: why = "name"
         case NSURLErrorTimedOut: why = "slow"
         case NSURLErrorHTTPTooManyRedirects: why = "loop"
-        case NSURLErrorSecureConnectionFailed ... NSURLErrorServerCertificateHasBadDate: why = "certificate"
-        case NSURLErrorClientCertificateRequired ... NSURLErrorServerCertificateUntrusted: why = "certificate"
+        case NSURLErrorClientCertificateRequired ... NSURLErrorSecureConnectionFailed: why = "certificate"
         case NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorBadServerResponse: why = "connect"
         default: why = "other"
         }
-        tell("failed", ["url": at, "why": why, "http": was.map { "https" + $0.dropFirst(4) == at ? $0 : "" } ?? ""])
+        return why
     }
     func webView(_ v: WKWebView, didReceive c: URLAuthenticationChallenge, completionHandler done: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let m = c.protectionSpace.authenticationMethod
