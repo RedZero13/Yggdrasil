@@ -5,10 +5,17 @@ import { ago } from './updates.js';
 import { sayWhen } from '/shared/when.js';
 import { treeFor, placeTree, drawTree, drawRoots, skyAt } from './tree.js';
 import { locale } from '/shared/language.js';
+import { calendar } from './calendar.js';
 
-const NAMES = { launch: 'Launch', updates: 'Updates', tasks: 'To do', later: 'Saved for later', note: 'Note', focus: 'Focus', clocks: 'World clocks', open: 'Memory', shields: 'Shields today', recent: 'Recently closed' };
+const NAMES = { launch: 'Launch', updates: 'Updates', tasks: 'To do', later: 'Saved for later', note: 'Note', focus: 'Focus', clocks: 'World clocks', open: 'Memory', shields: 'Shields today', recent: 'Recently closed', calendar: 'Calendar', collections: 'Collections' };
+/** What each is for, where they're offered. */
+const ABOUT = {
+  launch: ['plus', 'The sites you open most'], updates: ['bell-ring', 'What changed on pages you watch'], tasks: ['check', 'Tasks, with reminders'], later: ['alarm-clock', 'Pages to come back to'], note: ['notebook-pen', 'One quick note, always there'],
+  focus: ['leaf', 'Time without distracting sites'], clocks: ['globe', 'The time in other cities'], open: ['gauge', 'Memory, and which pages use it'], shields: ['shield', 'What was blocked today'], recent: ['history', 'Tabs you closed'],
+  calendar: ['calendar', 'The month, and what’s due'], collections: ['folder', 'Pages you gathered'],
+};
 /** The button beside a panel's name. */
-const LEADS = { updates: ['See all', 'open.updates'], later: ['See all', 'open.later'], open: ['Task manager', 'open.manager'], note: ['All notes', 'open.notes'] };
+const LEADS = { updates: ['See all', 'open.updates'], later: ['See all', 'open.later'], open: ['Task manager', 'open.manager'], note: ['All notes', 'open.notes'], collections: ['See all', 'open.collections'] };
 const h12 = () => app.settings['home.clock'] === '12';
 
 const link = (item, extra) => h('div.row', h('button.link', { onclick: (e) => call('go', item.url, e.ctrlKey || e.metaKey), title: item.url }, favicon(item.icon, item.url), h('span.title', { translate: 'no' }, item.title)), extra);
@@ -137,6 +144,15 @@ const PANELS = {
       what.textContent = f ? `${count(sites, 'site')} held back` : `Holds back ${count(sites, 'distracting site')}`;
     } };
   },
+  calendar: () => calendar({ tasks: () => app.saved.tasks, words: (t) => sayWhen(t.due, new Date(), h12()) }),
+  collections() {
+    const list = h('div.rows');
+    return { body: [list], update() {
+      const all = app.saved.collections;
+      list.replaceChildren(...all.slice(0, 6).map((c) => h('div.row', h('button.link', { onclick: () => call('command', 'open.collections') }, icon('folder'), h('span.title', { translate: 'no' }, c.name)), h('span.num', count(c.items.length, 'page')))),
+        all.length ? '' : empty('Gather pages for a trip or a project from a page’s right-click menu.'));
+    } };
+  },
   recent() {
     const list = h('div.rows');
     return { body: [list], update() {
@@ -146,7 +162,7 @@ const PANELS = {
   },
 };
 /** Open to a suite, which adds panels of its own. */
-export const homeParts = { PANELS, NAMES, LEADS, world: null }; // world(space) gives a panel for what a world is for.
+export const homeParts = { PANELS, NAMES, LEADS, ABOUT, world: null, offers: () => true }; // world(space) gives a panel for what a world is for, and offers(id) says whether one can be used.
 
 const seen = new Set(); // Worlds whose tree has already grown in since launch.
 
@@ -236,21 +252,24 @@ export function home() {
   const board = h('div.board');
   const tray = h('div.tray');
   const arrangeBtn = h('button.quiet', { onclick: () => { arranging = !arranging; build(); } });
+  const addBtn = h('button.quiet', { onclick: () => { arranging = true; build(); (tray.querySelector('button') ?? arrangeBtn).focus(); } }, icon('plus', 16), 'Widgets');
   let arranging = false;
   let panels = [];
   let shape = '';
   let minute = -1;
-  const el = h('div.page.home', { tabindex: '-1' }, h('div.sheet', h('div.top', h('div', hello, date, brief), arrangeBtn), field.el, dock, tray, board));
+  const el = h('div.page.home', { tabindex: '-1' }, h('div.sheet', h('div.top', h('div', hello, date, brief), h('div.home-tools', addBtn, arrangeBtn)), field.el, dock, tray, board));
   const scene = scenery(el, field.el, dock);
   el.prepend(scene.sky, scene.fruit);
 
   const space = () => app.state.spaces.find((s) => s.id === app.state.spaceId);
-  const shapeNow = () => JSON.stringify([app.settings['home.modules'], arranging, space()?.kind]);
+  const shapeNow = () => JSON.stringify([app.settings['home.modules'], arranging, space()?.kind, Object.keys(NAMES).filter(homeParts.offers)]);
   const save = (mods) => call('set', 'home.modules', mods);
   function build() {
-    const mods = app.settings['home.modules'];
+    const all = app.settings['home.modules'];
+    const mods = all.filter((m) => homeParts.offers(m.id));
     shape = shapeNow();
     arrangeBtn.textContent = arranging ? 'Done' : 'Arrange';
+    addBtn.hidden = arranging;
     board.classList.toggle('arranging', arranging);
     panels = [];
     dock.replaceChildren();
@@ -284,9 +303,10 @@ export function home() {
     }).filter(Boolean));
     const own = !arranging && homeParts.world?.(space());
     if (own) board.prepend(own);
-    const hidden = Object.keys(NAMES).filter((id) => !mods.some((m) => m.id === id));
+    const hidden = Object.keys(NAMES).filter((id) => homeParts.offers(id) && !mods.some((m) => m.id === id));
     tray.hidden = !arranging || !hidden.length;
-    tray.replaceChildren(...hidden.map((id) => h('button', { onclick: () => save([...mods, { id, wide: false }]) }, icon('plus', 14), NAMES[id])));
+    const add = async (id, i) => { await save([...mods, { id, wide: ABOUT[id]?.[2] ?? false }]); requestAnimationFrame(() => { board.querySelector(`[data-panel="${id}"]`)?.scrollIntoView({ block: 'nearest' }); (tray.querySelectorAll('button')[i] ?? tray.querySelector('button') ?? arrangeBtn).focus({ preventScroll: true }); }); };
+    tray.replaceChildren(h('h2', 'Add widgets'), h('ul.gallery', hidden.map((id, i) => h('li', h('button', { onclick: () => add(id, i), 'aria-label': `Add ${NAMES[id]}` }, h('span.seat', icon(ABOUT[id]?.[0] ?? 'plus', 18)), h('span', h('strong', NAMES[id]), h('span.sub', ABOUT[id]?.[1] ?? '')), icon('plus', 16))))));
     for (const p of panels) p.update();
     scene.draw();
   }

@@ -121,7 +121,8 @@ on('lost', (m) => { const t = find(m.id); if (!t) return; Object.assign(t, { fai
 on('opened', (m) => { const from = tabs.list.findIndex((t) => t.id === m.from); tabs.list.splice(from + 1, 0, fresh({ id: m.id, private: m.private || undefined, from: m.from, url: 'about:blank' })); tabs.current = m.id; tell('show', { id: m.id, private: m.private, url: '' }); keep(); });
 on('closing', (m) => close(m.id, true));
 on('notice', (m) => toast(m.text));
-on('asked', async ({ text }) => {
+on('asked', async ({ text, start }) => {
+  if (start) { goHome(); closeAll(); if (start === 'search') { const { openAddress } = await import('./panels.js'); openAddress(''); } return; }
   if (text.startsWith('yggsync:')) { closeAll(); const { joinWith } = await import('./sync.js'); joinWith(text); return; }
   const link = /https?:\/\/\S+/.exec(text)?.[0] ?? text;
   go(link, { fresh: !!current().url });

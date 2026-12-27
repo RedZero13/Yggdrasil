@@ -2,4 +2,11 @@
     <string name="old_title">El motor de páginas de tu teléfono necesita una actualización</string>
     <string name="old_text">Yggdrasil muestra las páginas con Android System WebView, y la versión de este teléfono es demasiado antigua para ser segura. Actualízala en Play Store y vuelve a abrir Yggdrasil.</string>
     <string name="old_button">Abrir Play Store</string>
+    <string name="widget_search">Búsqueda de Yggdrasil</string>
+    <string name="widget_search_about">Busca o abre una dirección.</string>
+    <string name="widget_search_words">Busca o escribe una dirección</string>
+    <string name="widget_board">Yggdrasil de un vistazo</string>
+    <string name="widget_board_about">Tareas, tu nota, páginas para después y más. Tú eliges.</string>
+    <string name="widget_choose">Elige qué mostrar</string>
+    <string name="widget_first">Abre Yggdrasil una vez y elige qué mostrar aquí.</string>
 </resources>

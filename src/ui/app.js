@@ -269,7 +269,7 @@ function drawBar() {
   chosen.hidden = !!app.state.webapp;
   mark.hidden = mark.hidden || !!app.state.webapp;
   const forPages = new Set(['watch', 'reader', 'speak', 'captions', 'later', 'capture', 'snooze', 'devtools']);
-  reconcile(chosen, app.settings['bar.items'].map((id) => BAR_BUTTONS.find((b) => b[0] === id)).filter(Boolean), (b) => b[0], ([, cmd, glyph, label]) => iconButton(glyph, label, command(cmd)), (el, [id]) => {
+  reconcile(chosen, app.settings['bar.items'].map((id) => BAR_BUTTONS.find((b) => b[0] === id)).filter(Boolean), (b) => b[0], ([, cmd, glyph, label]) => iconButton(glyph, label, command(cmd), { class: 'spare' }), (el, [id]) => {
     if (id in pressed) el.setAttribute('aria-pressed', String(!!pressed[id]));
     el.disabled = forPages.has(id) && !web;
   });
@@ -312,7 +312,7 @@ function drawBar() {
   else {
     let u;
     try { u = new URL(t.url); } catch { /* blank */ }
-    address.replaceChildren(u && web && u.protocol === 'http:' && !isHere(u.hostname) ? h('span.warn', icon('lock-open', 14), 'Not secure') : '', h('span.host', { translate: 'no' }, u?.host.replace(/^www\./, '') || t.url), h('span.path', { translate: 'no' }, u?.host ? decode(u.pathname + u.search).replace(/^\/$/, '') : ''));
+    address.replaceChildren(u && web && u.protocol === 'http:' && !isHere(u.hostname) ? h('span.warn', icon('lock-open', 14), h('span', 'Not secure')) : '', h('span.host', { translate: 'no' }, u?.host.replace(/^www\./, '') || t.url), h('span.path', { translate: 'no' }, u?.host ? decode(u.pathname + u.search).replace(/^\/$/, '') : ''));
   }
   reconcile(actions, app.state.actions, (a) => a.id, ({ id }) => {
     const el = h('button.icon', { onclick: () => { const r = el.getBoundingClientRect(); call('extensionClick', id, { x: r.x, y: r.y, width: r.width, height: r.height }); } }, h('span.face'), h('span.badge'));

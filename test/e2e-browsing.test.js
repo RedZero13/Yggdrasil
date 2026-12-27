@@ -239,3 +239,10 @@ test('several links given at launch, or by another app later, all open with the 
 });
 
 test('interface ran without errors', () => assert.deepEqual(k.problems, []));
+
+test('a page whose title or name is “undefined” is a page like any other', async () => {
+  await k.call('go', 'http://undefined/named-undefined');
+  await until(async () => (await k.current()).url === 'http://undefined/named-undefined', 'it opened');
+  await k.page('document.title = "undefined - a shop"');
+  await until(async () => (await k.current()).title === 'undefined - a shop', 'its title');
+});

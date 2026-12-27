@@ -5,6 +5,7 @@ export const kind = (v) => (v === null ? 'null' : Array.isArray(v) ? 'list' : ty
 export function mend(data, fallback) {
   if (kind(data) !== kind(fallback)) return structuredClone(fallback);
   if (Array.isArray(data)) return data.filter((x) => x !== null);
+  if (kind(data) !== 'object') return data;
   if (!Object.keys(fallback).length) return Object.fromEntries(Object.entries(data).filter(([, v]) => v !== null));
   for (const [k, v] of Object.entries(fallback)) if (v !== null && data[k] !== undefined) data[k] = mend(data[k], v);
   return { ...structuredClone(fallback), ...data };

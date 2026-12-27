@@ -62,7 +62,7 @@ test('pages that crash, again and again', async () => {
   for (let i = 0; i < 8; i++) {
     await k.go(`http://a.test/p${i}`);
     await k.main(() => globalThis.yggBrowser.lastWindow.current.view.webContents.forcefullyCrashRenderer());
-    await until(async () => (await k.current()).error?.kind === 'crashed', 'the crash to show');
+    await until(async () => (await k.current()).error?.kind === 'crashed', 'the crash to show').catch(async (err) => { throw new Error(`${err.message}, round ${i}: ${JSON.stringify(await k.current()).slice(0, 600)}`); });
     await k.call('command', 'page.reload');
     await until(async () => { const t = await k.current(); return !t.error && t.title === `P${i}`; }, 'the page back');
   }

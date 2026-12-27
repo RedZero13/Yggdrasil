@@ -222,6 +222,24 @@ if (process.env.NEXT_KEY) await check('an update signed with a new key goes on w
   await until(() => face('/Synced/.test(document.querySelector("dialog:last-of-type").textContent)'), 'sync goes on'); picture('16-new-key');
   while (await face('document.querySelectorAll("dialog[open]").length')) { back(); await wait(400); }
 });
+await check('its widgets can be put on the phone’s home screen, and a finger on one leads back', async () => {
+  const mine = () => sh('dumpsys', 'appwidget').split(/(?=\[\d+\] id=)/).filter((x) => /^\[\d+\] id=/.test(x) && x.includes(`${APP}/`) && /views=android/.test(x)).length;
+  const words = () => { sh('uiautomator', 'dump', '/sdcard/ui.xml'); return sh('cat', '/sdcard/ui.xml'); };
+  const find = async (what, why) => { const [, ...b] = await until(() => new RegExp(`${what}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i').exec(words()), why); const [l, t, r, d] = b.map(Number); return [(l + r) >> 1, (t + d) >> 1]; };
+  await start(); while (await face('document.querySelectorAll("dialog[open]").length')) { back(); await wait(400); }
+  if (await face('document.getElementById("home").hidden || !document.getElementById("home").checkVisibility()')) await press('Home');
+  const had = mine();
+  for (const [i, name] of ['Search', 'To do'].entries()) {
+    await press('Widgets'); await open(1); await press(`Put ${name} on`);
+    sh('input', 'tap', ...(await find('text="Add (automatically|to home screen)"', 'the home screen asks')).map(String));
+    await until(() => mine() === had + i + 1, 'it was added'); await wait(800);
+    await start(); back(); await open(0);
+  }
+  sh('input', 'keyevent', '3'); await wait(1500); picture('17-widgets');
+  const at = await find('text="Search or enter address"', 'the search widget').catch(async () => { sh('input', 'swipe', '900', '1200', '100', '1200', '200'); await wait(1200); picture('17-widgets-more'); return find('text="Search or enter address"', 'the search widget on the next screen'); });
+  sh('input', 'tap', ...at.map(String));
+  await until(() => face('document.activeElement?.matches("form.address input")'), 'ready to type'); back(); back();
+});
 await check('nothing crashed or complained', () => {
   const log = adb('logcat', '-d');
   // The app being closed by anything but this test, and why.

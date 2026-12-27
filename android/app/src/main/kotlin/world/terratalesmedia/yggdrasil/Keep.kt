@@ -18,6 +18,7 @@ class Keep(context: Context) {
     private fun file(name: String): AtomicFile { require(NAME.matches(name)); return AtomicFile(File(dir, "$name.json")) }
 
     fun all(): Map<String, String> = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().associate { it.name.removeSuffix(".json") to String(AtomicFile(it).readFully()) }
+    fun one(name: String) = String(file(name).readFully())
     fun save(name: String, text: String) {
         val f = file(name); val out = f.startWrite()
         try { out.write(text.toByteArray()); f.finishWrite(out) } catch (err: Exception) { f.failWrite(out); throw err }

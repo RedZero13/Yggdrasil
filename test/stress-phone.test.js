@@ -20,6 +20,15 @@ test('damaged, wrong and missing files never keep the app from opening', async (
   }
 });
 
+test('what was kept comes back after a restart: the tab in front, bookmarks, a note', async () => {
+  const kept = { own, saved: JSON.stringify({ bookmarks: [{ id: 'b', url: 'https://b.example/', title: 'Kept page', at: 1 }], tasks: [{ id: 't', text: 'Kept task', done: false }], note: 'Kept note' }),
+    tabs: JSON.stringify({ tabs: [{ id: 'a', url: 'https://a.example/', title: 'A', at: 1 }, { id: 'z', url: 'https://z.example/', title: 'Z', at: 2 }], current: 'z' }) };
+  for (let i = 0; i < 3; i++) { // Each start is given what the one before it wrote down.
+    const k = await phone({ kept }); await k.page.waitForTimeout(800); assert.equal(k.last('show')?.url, 'https://z.example/', `start ${i + 1}: the tab before is in front`); assert.deepEqual(k.problems, []); Object.assign(kept, k.kept); await k.close();
+    const { bookmarks, tasks, note } = JSON.parse(kept.saved); assert.deepEqual([bookmarks[0]?.title, tasks[0]?.text, note, JSON.parse(kept.tabs).tabs.length], ['Kept page', 'Kept task', 'Kept note', 2], `start ${i + 1}`);
+  }
+});
+
 test('years of use, and hundreds of tabs', async () => {
   const at = Date.now(); const many = (n, f) => Array.from({ length: n }, (_, i) => f(i)); const item = (i) => ({ id: `i${i}`, url: `https://s${i}.example/a`, title: `Page ${i}`, at: at - i * 60_000, home: false });
   const kept = { own, saved: JSON.stringify({ bookmarks: many(4000, item), later: many(1500, item), tasks: many(500, (i) => ({ id: `t${i}`, text: `Task ${i}`, done: !!(i % 2) })), note: 'x'.repeat(50_000) }), tabs: JSON.stringify({ tabs: many(500, (i) => ({ id: `t${i}`, url: `https://t${i}.example/`, title: `Tab ${i}` })), current: 't250' }), history: JSON.stringify(Object.fromEntries(many(20_000, (i) => [`https://h${i}.example/`, { t: `Story ${i}`, n: 2, at: at - i * 60_000 }]))) };
@@ -59,7 +68,7 @@ for (const [n, size] of [[412, 892], [320, 480], [892, 412], [1180, 820]].entrie
     for (let quiet = 0; quiet < 3 && presses < 60; presses++) { if (await panels.count()) { quiet = 0; await k.say('back'); } else quiet++; await k.page.waitForTimeout(80); }
     assert.equal(await panels.count(), 0, `every panel closes: ${await panels.last().innerText().catch(() => '')}`);
     await k.page.waitForTimeout(200); if (await k.page.locator('.count').isHidden()) await k.say('back'); // Find in page hides the bar's other buttons.
-    await k.press(/^Tabs/); await k.page.locator('dialog[open]').waitFor();
+    await k.page.locator('.count').click(); /* It may be in another language by now. */ await k.page.locator('dialog[open]').waitFor();
     for (const f of Object.values(k.kept)) JSON.parse(f);
     await k.close();
   });

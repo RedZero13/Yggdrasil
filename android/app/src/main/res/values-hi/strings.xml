@@ -2,4 +2,11 @@
     <string name="old_title">आपके फ़ोन के पेज इंजन को अपडेट चाहिए</string>
     <string name="old_text">Yggdrasil पेज दिखाने के लिए Android System WebView इस्तेमाल करता है, और इस फ़ोन पर मौजूद संस्करण सुरक्षित रहने के लिए बहुत पुराना है। इसे Play Store में अपडेट करें, फिर Yggdrasil दोबारा खोलें।</string>
     <string name="old_button">Play Store खोलें</string>
+    <string name="widget_search">Yggdrasil खोज</string>
+    <string name="widget_search_about">खोजें या कोई पता खोलें।</string>
+    <string name="widget_search_words">खोजें या पता लिखें</string>
+    <string name="widget_board">Yggdrasil एक नज़र में</string>
+    <string name="widget_board_about">काम, आपका नोट, बाद के लिए पेज और बहुत कुछ। क्या दिखे, आप चुनें।</string>
+    <string name="widget_choose">क्या दिखाना है, चुनें</string>
+    <string name="widget_first">एक बार Yggdrasil खोलें, फिर चुनें कि यहाँ क्या दिखे।</string>
 </resources>

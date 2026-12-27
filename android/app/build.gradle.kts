@@ -50,7 +50,7 @@ dependencies {
 val web = tasks.register<Sync>("web") {
     into(layout.buildDirectory.dir("web"))
     into("web") {
-        from("$root/src") { include("phone/**", "shared/**", "ui/dom.js", "ui/icons.js", "ui/language.js", "ui/tree.js", "ui/tokens.css", "ui/mark.svg", "ui/fonts/*"); filesMatching("shared/url.js") { filter { line -> line.replace("'tldts'", "'/lib/tldts.js'") } } }
+        from("$root/src") { include("phone/**", "shared/**", "ui/dom.js", "ui/icons.js", "ui/language.js", "ui/tree.js", "ui/calendar.js", "ui/tokens.css", "ui/mark.svg", "ui/fonts/*"); filesMatching("shared/url.js") { filter { line -> line.replace("'tldts'", "'/lib/tldts.js'") } } }
         from("$root/node_modules/tldts/dist/index.esm.min.js") { rename { "tldts.js" }; into("lib") }
         from("$root/node_modules/jsqr/dist/jsQR.js") { into("lib") }
         from("$root/node_modules/@mozilla/readability/Readability.js") { into("lib") }

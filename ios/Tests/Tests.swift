@@ -71,7 +71,7 @@ final class Tests: XCTestCase {
             let start = Date()
             _ = try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "test-\(n)", encodedContentRuleList: text)
             print("\(n): \(text.utf8.count / 1000) kB, \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
-            try await WKContentRuleListStore.default().removeContentRuleList(forIdentifier: "test-\(n)")
+            try? await WKContentRuleListStore.default().removeContentRuleList(forIdentifier: "test-\(n)") // Only tidying up; WebKit sometimes hasn't written it down yet.
         }
     }
 
@@ -81,7 +81,10 @@ final class Tests: XCTestCase {
         c.setURLSchemeHandler(Files(), forURLScheme: "ygg")
         let v = WKWebView(frame: .zero, configuration: c)
         v.load(URLRequest(url: URL(string: "ygg://\(Address.face)/ui/mark.svg")!))
-        for _ in 0..<100 where v.isLoading || v.url == nil { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<400 { // Neither its address nor "not loading" says that the page is there: both are so before it is.
+            if (try? await v.callAsyncJavaScript("return origin + document.readyState", contentWorld: .page)) as? String == "ygg://\(Address.face)complete" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         let said = try await v.callAsyncJavaScript("return [isSecureContext, typeof crypto.subtle, typeof crypto.randomUUID, origin].join()", contentWorld: .page)
         XCTAssertEqual(said as? String, "true,object,function,ygg://\(Address.face)")
     }

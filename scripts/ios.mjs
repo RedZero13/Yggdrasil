@@ -14,7 +14,7 @@ const pack = (name, data) => put(`filters/${name}.z`, deflateRawSync(data, { lev
 fs.rmSync(out, { recursive: true, force: true });
 
 for (const d of ['phone', 'shared', 'ui/fonts']) fs.cpSync(from('src', d), path.join(out, 'web', d), { recursive: true });
-for (const f of ['dom.js', 'icons.js', 'language.js', 'tree.js', 'tokens.css', 'mark.svg']) put(`web/ui/${f}`, fs.readFileSync(from('src/ui', f)));
+for (const f of ['dom.js', 'icons.js', 'language.js', 'tree.js', 'calendar.js', 'tokens.css', 'mark.svg']) put(`web/ui/${f}`, fs.readFileSync(from('src/ui', f)));
 put('web/shared/url.js', fs.readFileSync(from('src/shared/url.js'), 'utf8').replace("'tldts'", "'/lib/tldts.js'"));
 for (const [name, at] of [['tldts.js', 'tldts/dist/index.esm.min.js'], ['jsQR.js', 'jsqr/dist/jsQR.js'], ['Readability.js', '@mozilla/readability/Readability.js']]) put(`web/lib/${name}`, fs.readFileSync(from('node_modules', at)));
 const suite = process.env.YGG_SUITE === 'off' ? '' : process.env.YGG_SUITE || from('suite/phone');

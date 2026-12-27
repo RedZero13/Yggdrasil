@@ -305,7 +305,9 @@ class Browser {
     const write = () => {
       this.sessionTimer = null;
       if (this.keepSession && !now) return;
-      this.session.data.windows = this.settings.get('tabs.restore') ? [...this.windows].filter((w) => w.plain).map((w) => w.serialize()) : [];
+      const open = [...this.windows].filter((w) => !w.win.isDestroyed()); // One that is just closing can't be asked where it was.
+      if (this.windows.size && !open.length) return;
+      this.session.data.windows = this.settings.get('tabs.restore') ? open.filter((w) => w.plain).map((w) => w.serialize()) : [];
       this.session.save();
     };
     if (now) { clearTimeout(this.sessionTimer); write(); } else this.sessionTimer ??= setTimeout(write, 1000);
@@ -794,7 +796,7 @@ const api = (b) => ({
     commands: b.commands.list(), version: app.getVersion(), chrome: process.versions.chrome, updates: { ...b.updates.status, supported: b.updates.supported, edition: EDITION, engineDate: engineDate() }, drm: b.drm.status,
     watch: b.watch.forUi(), casting: b.cast.forUi(), speech: b.speech.forUi(), webapps: b.webapps.list(), suite: b.suite.boot(), picture: b.pictureAt(), scale: b.scale(), language: pickLanguage('system', app.getPreferredSystemLanguages()),
   }),
-  words: (_w, lang) => wordsOf(lang),
+  words: (_w, lang) => { const words = wordsOf(lang); return words && { ...words, ...b.suite.words?.[lang] }; },
   layout: (w, l) => { if (Array.isArray(l?.panes)) w.setLayout({ panes: l.panes.slice(0, 2), overlay: !!l.overlay, panel: l.panel ?? null }); },
   focusPage: (w) => w.focusContent(),
   command: async (w, id) => { await b.commands.run(str(id), w); }, // Some return windows, which can't be sent.
@@ -1283,6 +1285,9 @@ else {
     dialog.showMessageBox(owner.win.win, { type: 'question', message: say(`${hostOf(url)} asks for a certificate`), detail: say('It would tell the site who you are.'), buttons: [...some.map((c) => `${c.subjectName} (${c.issuerName})`), say('Don’t send one')], defaultId: some.length, cancelId: some.length })
       .then(({ response }) => reply(some[response])).catch(() => reply());
   });
+
+  // Electron would put a box about it over everything, and hold every window until it's answered. One thing that went wrong mustn't stop the rest.
+  process.on('uncaughtException', (err) => console.error('Went wrong in the main process:', err));
 
   let done = false;
   // A site, or the way to it, that asks for a name and password itself: routers, printers, company proxies.

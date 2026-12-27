@@ -1,4 +1,4 @@
-/* The colours, type and measures that the desktop and phone interfaces share. */
+/* The colours, type and measures that the desktop and phone interfaces share, and the parts of Home that are the same on both. */
 @font-face { font-family: "Schibsted Grotesk"; src: url(fonts/schibsted-grotesk-latin-wght-normal.woff2) format("woff2"); font-weight: 400 900; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: "Schibsted Grotesk"; src: url(fonts/schibsted-grotesk-latin-ext-wght-normal.woff2) format("woff2"); font-weight: 400 900; unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20AB; }
 
@@ -65,3 +65,18 @@
 :root[data-font="atkinson"] { --font: "Atkinson Hyperlegible Next", system-ui, sans-serif; }
 :root[data-font="system"] { --font: system-ui, sans-serif; }
 :root[data-font="serif"] { --font: Charter, "Iowan Old Style", "Source Serif 4", Georgia, serif; }
+
+/* The month on Home */
+.month-head { display: flex; align-items: center; gap: 2px; margin-inline-end: -8px; }
+.month-head strong { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.due-month { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; text-align: center; }
+.due-month th { height: 28px; font-size: .75rem; font-weight: 550; color: var(--soft); }
+.due-month td { padding: 1px 0; }
+.due-month td > * { display: grid; place-items: center; width: 100%; max-width: 44px; min-height: 32px; margin: 0 auto; padding: 0; border-radius: min(var(--radius), 9px); font: inherit; }
+.due-month .has { background: var(--wash); color: var(--accent); font-weight: 650; }
+.due-month .has:hover, .due-month .has[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.due-month [aria-current] > * { background: var(--accent); color: var(--on-accent); font-weight: 650; }
+.due-month [aria-current] .has[aria-pressed="true"] { outline-color: var(--ink); outline-offset: 1px; }
+.that-day { margin: 8px 0 0; padding: 0; list-style: none; }
+.that-day li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.that-day span { min-width: 0; overflow-wrap: anywhere; } .that-day time { flex: none; color: var(--soft); }

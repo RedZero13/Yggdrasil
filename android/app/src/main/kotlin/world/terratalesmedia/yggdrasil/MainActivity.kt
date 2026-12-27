@@ -154,7 +154,8 @@ class MainActivity : Activity() {
         try {
             when (m.getString("do")) {
                 "boot" -> { done(boot()); while (waiting.isNotEmpty()) reply.postMessage(waiting.removeFirst()) }
-                "save" -> { keep.save(m.getString("name"), m.getString("text")); done() }
+                "save" -> { keep.save(m.getString("name"), m.getString("text")); if (m.getString("name") == "glances") Widgets.refresh(this); done() }
+                "pin" -> done(Widgets.canPin(this) && Widgets.pin(this, m.getString("item")))
                 "lock" -> done(keep.lock(m.getString("text")))
                 "unlock" -> done(keep.unlock(m.getString("text")))
                 "confirm" -> confirm(m.optString("title"), m.optString("text")) { done(it) }
@@ -202,7 +203,7 @@ class MainActivity : Activity() {
     }
 
     private fun boot() = JSONObject().put("kept", JSONObject(keep.all() as Map<*, *>)).put("dark", dark()).put("scale", resources.configuration.fontScale.toDouble()).put("version", BuildConfig.VERSION_NAME).put("device", Build.MODEL).put("engine", WebViewCompat.getCurrentWebViewPackage(this)?.versionName ?: "")
-        .put("private", many()).put("suite", assets.list("web/suite")?.isNotEmpty() == true).put("isDefault", isDefault()).also { root.requestApplyInsets() }
+        .put("private", many()).put("suite", assets.list("web/suite")?.isNotEmpty() == true).put("isDefault", isDefault()).put("pins", Widgets.canPin(this)).also { root.requestApplyInsets() }
 
     private fun wish(m: JSONObject) {
         wishes = m
@@ -457,6 +458,7 @@ class MainActivity : Activity() {
     // ── From and to the rest of the phone ──
 
     private fun take(i: Intent?) {
+        if (i?.action == START) { val to = i.data?.schemeSpecificPart ?: "home"; tell("asked") { put("start", to) }; i.action = null; return } // From a widget.
         val text = when (i?.action) { Intent.ACTION_VIEW -> i.dataString; Intent.ACTION_WEB_SEARCH -> i.getStringExtra(SearchManager.QUERY); Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT); else -> null } ?: return
         tell("asked") { put("text", text.take(8000)) }
         i?.action = null // So that turning the phone doesn't open it again.
@@ -479,7 +481,8 @@ class MainActivity : Activity() {
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_BACKGROUND) rest(1) }
     override fun onDestroy() { open.values.toList().forEach { it.close() }; if (::face.isInitialized) face.destroy(); super.onDestroy() }
 
-    private companion object {
+    companion object {
+        const val START = "world.terratalesmedia.yggdrasil.START"
         const val KEEP = 5; const val FILE = 1; const val CONFIRM = 3; const val OLDEST = 120
         const val LIGHT = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         val WANTS = mapOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE to ("camera" to Manifest.permission.CAMERA), PermissionRequest.RESOURCE_AUDIO_CAPTURE to ("microphone" to Manifest.permission.RECORD_AUDIO))

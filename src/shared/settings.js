@@ -4,7 +4,7 @@ import { INTERFACE } from './language.js';
 import { TARGETS, languageName } from './languages.js';
 import { SPOKEN } from './speech.js';
 
-export const HOME_MODULES = ['launch', 'updates', 'tasks', 'later', 'note', 'focus', 'clocks', 'shields', 'open', 'recent'];
+export const HOME_MODULES = ['launch', 'updates', 'tasks', 'later', 'note', 'focus', 'clocks', 'shields', 'open', 'recent', 'calendar', 'collections'];
 
 /** What can sit on the right of the toolbar: [id, command, icon, label]. */
 export const BAR_BUTTONS = [
@@ -79,6 +79,7 @@ export const SECTIONS = [
       { id: 'note', wide: true }, { id: 'focus', wide: false }, { id: 'clocks', wide: false },
       { id: 'open', wide: true }, { id: 'shields', wide: false }, { id: 'recent', wide: false },
     ], label: 'Panels', hidden: true },
+    { key: 'home.widgets', type: 'names', default: [], label: 'Widgets on the phone’s Home', hidden: true },
   ] },
   { id: 'notify', title: 'Notifications', items: [
     { key: 'notify.system', type: 'toggle', default: true, label: 'Show system notifications', help: 'For watched pages, sites you follow, reminders and snoozed tabs. Held back during a focus session. Everything is kept in Updates either way.' },
@@ -203,10 +204,11 @@ export const SECTIONS = [
 export const SCHEMA = Object.fromEntries(SECTIONS.flatMap((s) => s.items).map((i) => [i.key, i]));
 export const DEFAULTS = Object.fromEntries(Object.values(SCHEMA).map((i) => [i.key, i.default]));
 
-/** Lets a suite add panels to Home and buttons to the toolbar's choices: [id, the panel it follows, whether it's wide]. */
+/** Lets a suite add panels to Home and buttons to the toolbar's choices: [id, the panel it follows, whether it's wide]. One that follows nothing is only offered. */
 export function addModules({ home = [], buttons = [] }) {
   for (const [id, after, wide] of home) {
     if (HOME_MODULES.includes(id)) continue;
+    if (!after) { HOME_MODULES.push(id); continue; }
     HOME_MODULES.splice(HOME_MODULES.indexOf(after) + 1, 0, id);
     const list = DEFAULTS['home.modules'];
     list.splice(list.findIndex((m) => m.id === after) + 1, 0, { id, wide });
@@ -231,6 +233,7 @@ export function isValid(key, value) {
     case 'engine': return typeof value === 'string' && (value.startsWith('custom:') || ENGINES.some((e) => e.id === value));
     case 'modules': return Array.isArray(value) && value.every((m) => HOME_MODULES.includes(m?.id) && typeof m.wide === 'boolean')
       && new Set(value.map((m) => m.id)).size === value.length;
+    case 'names': return Array.isArray(value) && value.length <= 40 && value.every((v) => /^[a-z-]{1,24}$/.test(v)) && new Set(value).size === value.length;
     case 'keymap': return !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((v) => typeof v === 'string');
     default: return false;
   }

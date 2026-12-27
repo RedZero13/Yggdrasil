@@ -827,7 +827,7 @@ export class Window {
   pushNow() {
     clearTimeout(this.queued);
     this.queued = null;
-    this.send('state', this.state());
+    if (!this.win.isDestroyed()) this.send('state', this.state());
   }
 
   send(name, data) {
@@ -866,7 +866,7 @@ export class Window {
         const url = source ?? t.url;
         const at = Suite.at(url);
         return {
-          id: t.id, spaceId: t.spaceId, url, parent: t.openedBy ?? null, title: TITLES[t.page] ?? (t.title?.startsWith(at?.name) ? at.name : t.title || hostOf(url) || url), icon: t.page ? null : t.icon,
+          id: t.id, spaceId: t.spaceId, url, parent: t.openedBy ?? null, title: TITLES[t.page] ?? (at && t.title?.startsWith(at.name) ? at.name : t.title || hostOf(url) || url), icon: t.page ? null : t.icon,
           group: t.group, app: at, zoom: t.id === this.active && !t.page && t.view ? t.view.webContents.getZoomFactor() : 1, watched: !this.isPrivate && browser.watch.pages.some((p) => p.url === url),
           page: t.page ?? (t.error ? 'error' : this.focusBlocks(t.url) ? 'held' : null), error: t.error, pinned: t.pinned, asleep: t.asleep, loading: t.loading,
           audible: t.audible, muted: t.muted, reader: !!source, at: t.at,
@@ -1126,8 +1126,10 @@ export class Window {
   }
 
   serialize() {
+    // A window on its way out can refuse to say where it is, before it counts as closed. Then it's where it was last.
+    try { this.bounds = { ...this.win.getNormalBounds(), maximized: this.win.isMaximized() }; } catch { /* as it was */ }
     return {
-      bounds: { ...this.win.getNormalBounds(), maximized: this.win.isMaximized() }, spaceId: this.spaceId, active: this.active, groups: this.groups, name: this.name,
+      bounds: this.bounds, spaceId: this.spaceId, active: this.active, groups: this.groups, name: this.name,
       tabs: this.tabs.filter((t) => t.page !== 'home' || t.id === this.active).map((t) => ({
         id: t.id, spaceId: t.spaceId, url: readerSource(t.url) ?? t.url, title: t.title, icon: t.icon, pinned: t.pinned, page: t.page, openedBy: t.openedBy ?? null,
         fromHome: t.fromHome, muted: t.muted, group: t.group, nav: t.page ? null : this.snapshot(t),

@@ -32,7 +32,7 @@
   "scripts": {
     "start": "electron .",
     "test": "npm run test:unit && node --test --test-concurrency=2 --test-timeout=300000 \"test/e2e-*.test.js\"",
-    "test:unit": "node --test test/unit.test.js test/passwords.test.js test/extensions.test.js test/shared.test.js test/import.test.js test/webapps.test.js test/sync.test.js test/dnr.test.js test/languages.test.js test/notes.test.js",
+    "test:unit": "node --test test/unit.test.js test/passwords.test.js test/extensions.test.js test/shared.test.js test/import.test.js test/webapps.test.js test/sync.test.js test/dnr.test.js test/languages.test.js test/notes.test.js test/mend.test.js",
     "stress": "node scripts/stress.mjs",
     "postversion": "npm run stress",
     "lint": "eslint .",

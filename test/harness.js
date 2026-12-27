@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -43,14 +43,21 @@ async function inspect(url) {
   const ws = new WebSocket(url);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   const waiting = new Map();
+  let stuck = '';
   let n = 0;
-  ws.onmessage = ({ data }) => { const m = JSON.parse(data); waiting.get(m.id)?.(m); waiting.delete(m.id); };
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.method === 'Debugger.paused') stuck = m.params.callFrames.slice(0, 12).map((f) => `${f.functionName || '…'} ${f.url.split('/').slice(-2).join('/')}:${f.location.lineNumber + 1}`).join(' < '); waiting.get(m.id)?.(m); waiting.delete(m.id); };
   const send = (method, params) => new Promise((resolve) => { waiting.set(++n, resolve); ws.send(JSON.stringify({ id: n, method, params })); });
   const evaluate = async (fn, arg) => {
-    const expression = `(async () => { const e = process.getBuiltinModule('module').createRequire(process.cwd() + '/')('electron'); return JSON.stringify(await (${fn})(e, ${JSON.stringify(arg) ?? 'undefined'})); })()`;
+    // The debugger breaks in anywhere, even halfway through Node putting a timer in its list. Setting another one then would ruin the list, so wait for a turn first.
+    const expression = `(async () => { await null; const e = process.getBuiltinModule('module').createRequire(process.cwd() + '/')('electron'); return JSON.stringify(await (${fn})(e, ${JSON.stringify(arg) ?? 'undefined'})); })()`;
     let timer; // Without an end to it, a test that hangs doesn't say where.
     const { result, error } = await Promise.race([send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }), new Promise((r) => { timer = setTimeout(r, 30_000 * SLOW, { error: { message: `No answer from the browser to: ${String(fn).slice(0, 300)} ${JSON.stringify(arg)?.slice(0, 300) ?? ''}` } }); })]);
     clearTimeout(timer);
+    if (error?.message?.startsWith('No answer')) { // Where is it? A pause gets through even to a loop without end.
+      ws.send(JSON.stringify({ id: ++n, method: 'Debugger.enable' })); ws.send(JSON.stringify({ id: ++n, method: 'Debugger.pause' }));
+      await wait(1500); ws.send(JSON.stringify({ id: ++n, method: 'Debugger.disable' }));
+      error.message += stuck ? `\nIt is in: ${stuck}` : '\nNo script of its own is running.';
+    }
     if (error || result.exceptionDetails) throw new Error(error?.message ?? result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value === undefined ? undefined : JSON.parse(result.result.value);
   };
@@ -122,10 +129,16 @@ async function start({ port, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'yg
   const close = async () => {
     await main(({ dialog }) => { dialog.showMessageBoxSync = () => 0; setTimeout(() => globalThis.yggBrowser.quit(), 50); }); // Nobody is here to say whether to leave unsaved words.
     evaluate.detach();
-    const forced = setTimeout(() => child.kill('SIGKILL'), 8000 * SLOW);
+    const forced = setTimeout(() => {
+      // Where it hangs is the first thing anyone will want to know.
+      if (process.env.CI && mac) try { console.log(execFileSync('sample', [String(child.pid), '1', '-mayDie'], { encoding: 'utf8' }).split('\n').slice(0, 90).join('\n')); } catch { /* it ended after all */ }
+      child.kill('SIGKILL');
+    }, 8000 * SLOW);
     const code = await exited;
     clearTimeout(forced);
     await browser.close().catch(() => {});
+    const wrong = log.indexOf('Went wrong in the main process:');
+    if (wrong >= 0) throw new Error(log.slice(wrong, wrong + 1500));
     if (code !== 0) throw new Error(`Yggdrasil exited with ${code}\n${log.slice(-800)}`);
   };
   return { exited, log: () => log, detach: () => evaluate.detach(), ui, main, state, current, call, page, go, press, profile, problems, close };
