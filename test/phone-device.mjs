@@ -231,8 +231,13 @@ await check('its widgets can be put on the phone’s home screen, and a finger o
   const had = mine();
   for (const [i, name] of ['Search', 'To do'].entries()) {
     await press('Widgets'); await open(1); await press(`Put ${name} on`);
-    sh('input', 'tap', ...(await find('text="Add (automatically|to home screen)"', 'the home screen asks')).map(String));
-    await until(() => mine() === had + i + 1, 'it was added'); await wait(800);
+    const adds = () => find('text="Add (automatically|to home screen)"', 'the home screen asks');
+    let at = await adds(); for (;;) { await wait(500); const now = await adds(); if (`${now}` === `${at}`) break; at = now; } // Its question slides in.
+    picture(`17-asks-${i}`); sh('input', 'tap', ...at.map(String));
+    await until(() => mine() === had + i + 1, 'it was added').catch((err) => {
+      console.log(`tapped ${at}\n${sh('dumpsys', 'appwidget').split('\n').filter((l) => /^\w|id=|provider=|views=|host/.test(l)).slice(0, 80).join('\n')}\n${adb('logcat', '-d').split('\n').filter((l) => /appwidget|AddItem|PinItem|Widget/i.test(l)).slice(-40).join('\n')}`); throw err;
+    });
+    await wait(800);
     await start(); back(); await open(0);
   }
   sh('input', 'keyevent', '3'); await wait(1500); picture('17-widgets');

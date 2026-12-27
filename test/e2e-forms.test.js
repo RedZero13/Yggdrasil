@@ -87,7 +87,9 @@ test('a card is saved without its security code, and filled in every shape of fo
   await k.ui.getByRole('alertdialog').getByText('Visa ending in 4242').waitFor();
   await k.ui.getByRole('alertdialog').getByRole('button', { name: 'Save', exact: true }).click();
   const [card] = await until(async () => { const { cards } = await k.call('forms'); return cards.length && cards; });
-  assert.ok(!JSON.stringify(await k.main(() => globalThis.yggBrowser.passwords.vault.data.cards)).includes('987'));
+  // Its id and the time it was saved are left out: any three digits can turn up in those.
+  const kept = await k.main(() => globalThis.yggBrowser.passwords.vault.data.cards.map(({ id: _i, changed: _c, used: _u, ...rest }) => rest));
+  assert.ok(kept[0].number === '4242424242424242' && !JSON.stringify(kept).includes('987') && !Object.keys(kept[0]).some((n) => /cv[cv]|code|security/i.test(n)), JSON.stringify(kept));
   await k.go(at('/pay'));
   await enter('num');
   await k.call('fillForm', card.id);
