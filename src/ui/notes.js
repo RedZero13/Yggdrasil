@@ -248,10 +248,11 @@ export function notesPage() {
     head.hidden = false;
     // Changed in another window or on another device. What's being typed here goes first.
     if (open && !waiting) {
-      const now = await call('readNote', open.id);
+      const [it, at] = [open, typed];
+      const now = await call('readNote', it.id);
       if (mine !== turn) return;
-      if (now?.gone) open = null;
-      else if (now && !waiting && (now.text !== open.text || (now.title !== open.title.trim() && now.kind !== 'journal'))) { const on = document.activeElement; edit(now); on?.focus(); }
+      if (it !== open || at !== typed) { /* Another one was opened, or more was typed, while this was being read. */ } else if (now?.gone) open = null;
+      else if (now && (now.text !== open.text || (now.title !== open.title.trim() && now.kind !== 'journal'))) { const on = document.activeElement; edit(now); on?.focus(); }
     }
     arrange();
   }

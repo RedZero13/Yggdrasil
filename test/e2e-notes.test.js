@@ -72,6 +72,22 @@ test('the journal keeps one entry a day, and other days can be picked by keyboar
   await until(async () => await k.ui.locator('.dayview textarea').inputValue() === 'Fog until ten.', 'today again');
 });
 
+test('a slow answer about one day never replaces the day opened since', async () => {
+  const area = k.ui.locator('.dayview textarea');
+  await k.main(() => { // The next look at today takes a while.
+    const b = globalThis.yggBrowser; const { read } = b.notes; let slow = true;
+    b.notes.read = (id) => { const n = read.call(b.notes, id); if (!slow) return n; slow = false; b.notes.read = read; return new Promise((r) => { setTimeout(() => r(n), 700); }); };
+    b.broadcast('notes', null);
+  });
+  await wait(100);
+  await k.ui.locator('.list button').last().click();
+  await until(async () => await area.inputValue() === 'An older day.', 'the older day');
+  await wait(1000);
+  assert.equal(await area.inputValue(), 'An older day.');
+  await button('Today').click();
+  await until(async () => await area.inputValue() === 'Fog until ten.', 'today');
+});
+
 test('deleted things can be brought back', async () => {
   await open('open.notes');
   await k.ui.locator('.list button').first().click();
