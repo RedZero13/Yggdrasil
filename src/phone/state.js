@@ -2,6 +2,7 @@
 import { ENGINES, parseCustomEngines, parseInput, hostOf, siteOf, TRACKING_NAMES } from '/shared/url.js';
 import { DEFAULTS, isValid } from '/shared/settings.js';
 import { History } from '/shared/history.js';
+import { kind, mend } from '/shared/mend.js';
 import { ask, tell, on, fromBase64, toBase64 } from './native.js';
 import { put, purge } from '/shared/notes.js';
 import { Syncer, web } from '/shared/syncer.js';
@@ -19,10 +20,12 @@ export function changed() { if (due) return; due = true; queueMicrotask(() => { 
 const files = [];
 export function file(name, empty) {
   let data = empty;
-  try { data = { ...empty, ...JSON.parse(boot.kept[name] ?? '{}') }; } catch { /* damaged; start again */ }
+  let lost = true; // For sync: things are missing because the file is, not because someone deleted them.
+  try { const read = JSON.parse(boot.kept[name] ?? 'null'); if (kind(read) === 'object') { data = mend(read, empty); lost = false; } } catch { /* damaged; start again */ }
   let timer = 0;
   const f = {
     data,
+    lost,
     save() { timer ||= setTimeout(f.flush, 700); },
     flush() { if (!timer) return; clearTimeout(timer); timer = 0; tell('save', { name, text: JSON.stringify(f.data) }); },
   };
@@ -36,6 +39,8 @@ export const onAway = (then) => leaves.add(then);
 on('away', () => { for (const then of leaves) then(); for (const f of files) f.flush(); });
 
 export const saved = file('saved', { bookmarks: [], later: [], tasks: [], note: '' });
+for (const k of ['bookmarks', 'later']) saved.data[k] = saved.data[k].filter((x) => typeof x.url === 'string').map((x) => ({ ...x, title: String(x.title ?? x.url) }));
+saved.data.tasks = saved.data.tasks.filter((x) => typeof x.text === 'string');
 const settingsFile = file('settings', {});
 export const history = new History(file('history', {}));
 export const tabsFile = file('tabs', { tabs: [], current: '' });
@@ -43,7 +48,7 @@ export const sites = file('sites', { off: [], icons: {}, desktop: [] });
 
 export const settings = {
   store: settingsFile,
-  get: (k) => settingsFile.data[k] ?? DEFAULTS[k],
+  get: (k) => (isValid(k, settingsFile.data[k]) ? settingsFile.data[k] : DEFAULTS[k]),
   set(k, v) { if (!isValid(k, v)) return; settingsFile.data[k] = v; settingsFile.save(); apply(); sync.soon(); changed(); },
   all: () => ({ ...DEFAULTS, ...settingsFile.data }),
 };
@@ -161,4 +166,5 @@ export const sync = new PhoneSync({
   notes,
   passwords: { here: false }, // The phone's own password manager fills those in.
   savedChanged: () => { saved.save(); changed(); }, refreshAll: changed, broadcast: () => {}, applySettings: () => { apply(); },
+  settle: () => { for (const f of files) if (f !== sync.store) f.flush(); },
 }, file('sync', {}));

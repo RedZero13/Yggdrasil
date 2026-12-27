@@ -429,6 +429,7 @@ form.stack .help, form.stack .problem { margin: 0; }
 [tabindex="-1"]:focus-visible { outline: 0; }
 .icon.sure { width: auto; padding: 0 9px; color: var(--danger); font-weight: 600; }
 form.edit { padding: 12px 0; max-width: 420px; }
+.rows .more { margin: 12px 0; }
 .rows > form.stack { max-width: 340px; }
 
 /* Extensions */

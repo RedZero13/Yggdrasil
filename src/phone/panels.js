@@ -140,13 +140,18 @@ export function openLibrary(view = 'bookmarks') {
   const views = [['bookmarks', 'Bookmarks'], ...((saved.data.collections ?? []).length ? [['collections', 'Collections']] : []), ['later', 'Later'], ['history', 'History']];
   const pick = h('div.segments', { role: 'group', 'aria-label': 'What to show' });
   const fits = (x) => !query || `${x.title} ${x.url}`.toLowerCase().includes(query);
+  let shown = 200;
+  let of = '';
+  const nearing = new IntersectionObserver((seen) => { for (const e of seen) if (e.isIntersecting) e.target.click(); }, { rootMargin: '600px' });
   const rows = () => {
+    nearing.disconnect();
     pick.replaceChildren(...views.map(([id, label]) => h('button', { 'aria-pressed': String(view === id), onclick: () => { view = id; rows(); pick.querySelector('[aria-pressed="true"]').focus(); } }, label)));
     const bin = (label, then) => iconButton('trash-2', label, () => { then(); rows(); list.querySelector('button')?.focus(); });
     if (view === 'history') {
       let day = '';
       const all = history.recent(query, 200);
-      list.replaceChildren(...all.flatMap((x) => { const d = new Date(x.at).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }); const head = d === day ? [] : [h('h2', d)]; day = d; return [...head, place(x, null, bin(`Forget ${x.title || x.url}`, () => { history.remove(x.url); sync.soon(); }))]; }),
+      const days = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
+      list.replaceChildren(...all.flatMap((x) => { const d = days.format(x.at); const head = d === day ? [] : [h('h2', d)]; day = d; return [...head, place(x, null, bin(`Forget ${x.title || x.url}`, () => { history.remove(x.url); sync.soon(); }))]; }),
         all.length ? '' : h('p.empty', query ? `Nothing matches “${query}”.` : 'Pages you visit appear here. They stay on this phone unless you choose to sync them.'));
       return;
     }
@@ -156,8 +161,27 @@ export function openLibrary(view = 'bookmarks') {
       return;
     }
     const all = saved.data[view].filter(fits);
-    const folders = [...new Set(all.map((b) => b.folder ?? ''))].sort();
-    list.replaceChildren(...folders.flatMap((f) => [f && h('h2', OWN, f), ...all.filter((b) => (b.folder ?? '') === f).map((x) => place(x, null, bin(`Delete ${x.title}`, () => { saved.data[view] = saved.data[view].filter((y) => y !== x); keep(); toast('Deleted.', 'Undo', () => { saved.data[view].unshift(x); keep(); rows(); }); })))]).filter(Boolean),
+    const at = `${view} ${query}`;
+    if (at !== of) { of = at; shown = 200; }
+    // In folders, and only as many as anyone has scrolled to: years of bookmarks would keep the phone busy for seconds.
+    const sorted = all.map((x, i) => [x.folder ?? '', i, x]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]));
+    const line = ([f, , x], i) => [f && (!i || sorted[i - 1][0] !== f) && h('h2', OWN, f), place(x, null, bin(`Delete ${x.title}`, () => { const from = view; saved.data[from] = saved.data[from].filter((y) => y !== x); keep(); toast('Deleted.', 'Undo', () => { saved.data[from].unshift(x); keep(); rows(); }); }))];
+    const part = (from) => {
+      const upTo = Math.min(sorted.length, Math.max(shown, from + 200));
+      const lines = sorted.slice(from, upTo).flatMap((x, i) => line(x, from + i)).filter(Boolean);
+      if (upTo === sorted.length) return lines;
+      const more = h('button', { onclick() {
+        nearing.unobserve(more);
+        const here = document.activeElement === more;
+        shown = upTo + 200;
+        const next = part(upTo);
+        more.replaceWith(...next);
+        if (here) next.map((x) => (x.matches('button') ? x : x.querySelector('button'))).find(Boolean)?.focus();
+      } }, 'Show more');
+      nearing.observe(more);
+      return [...lines, more];
+    };
+    list.replaceChildren(...part(0),
       all.length ? '' : h('p.empty', query ? `Nothing matches “${query}”.` : view === 'later' ? 'Pages you save to read later wait here.' : 'Bookmark a page from the menu and it appears here, and on your computers if you use Sync.'));
   };
   sheet('Library', (body) => { body.replaceChildren(pick, search, list); rows(); }, { full: true });

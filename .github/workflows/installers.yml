@@ -2,11 +2,12 @@
 name: Windows and Linux installers
 on:
   workflow_dispatch:
+  workflow_call:
   push: { paths: ['package.json', 'scripts/pack-hooks.cjs', 'scripts/smoke.mjs', 'src/main/window.js', '.github/workflows/installers.yml'] }
 permissions:
   contents: read
 concurrency:
-  group: installers-${{ github.ref }}
+  group: installers-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   pack:

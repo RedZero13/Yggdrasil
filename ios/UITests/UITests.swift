@@ -115,4 +115,31 @@ final class UITests: XCTestCase {
         see(says("Paragraph 1"), "the tab from before", 60)
         look("A again")
     }
+
+    /// More than anyone would do: closed and opened again and again, turned, and touched everywhere at random.
+    func testUnderStrain() {
+        app.launch()
+        let start = web.buttons["Start browsing"]
+        if start.waitForExistence(timeout: 20) { start.tap() }
+        for i in 0..<8 {
+            app.terminate(); app.launch()
+            if i % 2 == 0 { XCUIDevice.shared.press(.home); app.activate() }
+        }
+        see(web.buttons.firstMatch, "the interface", 60)
+        for i in 0..<16 { XCUIDevice.shared.orientation = [.portrait, .landscapeLeft, .portraitUpsideDown, .landscapeRight][i % 4] }
+        XCUIDevice.shared.orientation = .portrait
+        var seed: UInt64 = 7
+        func random() -> Double { seed = (seed &* 1103515245 &+ 12345) % 2147483648; return Double(seed) / 2147483648 }
+        for i in 0..<220 {
+            if app.state != .runningForeground {
+                XCTAssertNotEqual(app.state, .notRunning, "the app ended by itself after \(i) touches")
+                app.activate()
+            }
+            let at = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02 + random() * 0.96, dy: 0.06 + random() * 0.88))
+            if random() < 0.8 { at.tap() } else { at.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.1 + random() * 0.8, dy: 0.2 + random() * 0.6))) }
+        }
+        look("B after random touches")
+        app.terminate(); app.launch()
+        see(web.buttons.firstMatch, "the interface again", 60)
+    }
 }

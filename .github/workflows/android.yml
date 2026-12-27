@@ -2,11 +2,12 @@
 name: Android
 on:
   push:
-    paths: ['android/**', 'src/phone/**', 'src/shared/**', 'src/ui/tokens.css', 'src/ui/dom.js', 'src/ui/icons.js', 'resources/filters/**', 'test/*phone*', '.github/workflows/android.yml']
+    paths: ['android/**', 'src/phone/**', 'src/shared/**', 'src/ui/tokens.css', 'src/ui/dom.js', 'src/ui/icons.js', 'resources/filters/**', 'test/*phone*', 'test/stress-device.mjs', '.github/workflows/android.yml']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
-concurrency: { group: 'android-${{ github.ref }}', cancel-in-progress: true }
+concurrency: { group: 'android-${{ github.workflow }}-${{ github.ref }}', cancel-in-progress: true }
 
 jobs:
   build:
@@ -28,7 +29,7 @@ jobs:
   device:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -69,6 +70,8 @@ jobs:
           adb shell getprop ro.build.type
       - run: node test/phone-device.mjs shots
         env: { NEXT_KEY: new.apk, OTHER_KEY: stranger.apk }
+      - if: '!cancelled()'
+        run: node test/stress-device.mjs
       - if: always()
         run: sudo apt-get install -qq -y imagemagick > /dev/null 2>&1; montage $(ls shots/*.png | sort -V) -tile 5x -geometry 330x+6+6 -quality 72 sheet.jpg && echo SHEET && base64 -w 0 sheet.jpg && echo && echo SHEETEND
       - if: always()

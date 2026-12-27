@@ -188,8 +188,17 @@ export class Syncer {
   keysFor(code) { return keysFrom(code); }
   placeAt(secret, ask) { return new Web(secret, this.keys, ask); }
 
+  /** What was synced before but has since gone from this device, file and all, is fetched again. It must never look deleted. */
+  recover() {
+    const { saved, settings, history, passwords, notes: kept, suite } = this.browser;
+    const gone = [[saved, ['mark:', 'later:', 'set-of:', 'task:', 'note']], [settings?.store, ['set:']], [history?.store, ['visit:']], [passwords?.vault?.store, ['login:', 'form:']], [kept?.vault?.store, ['memo:']], [suite, ['app:']]].filter(([x]) => x?.lost).flatMap(([, p]) => p);
+    const { seen } = this.store.data;
+    if (seen && gone.length) this.store.data.seen = Object.fromEntries(Object.entries(seen).filter(([k]) => !gone.some((p) => (p === 'note' ? k === p : k.startsWith(p)))));
+  }
+
   async start() {
     if (!this.isOn) return;
+    this.recover();
     try { await this.open(); } catch (err) { this.problem = `Sync couldn’t start. ${err.message}`; this.tell(); return; }
     this.soon(8000);
     this.timer = setInterval(() => this.now(), 5 * MINUTE);
@@ -268,6 +277,7 @@ export class Syncer {
       const same = Object.keys(doc.items).length === Object.keys(remote.items).length && Object.entries(doc.items).every(([k, x]) => remote.items[k]?.at === x.at && remote.items[k].by === x.by);
       if (same || await place.put(await seal(this.keys.lock, doc), tag)) {
         this.take(plan);
+        this.browser.settle?.(); // What arrived is on the disk before the note that it did. The other way round, a power cut would make it look deleted here.
         this.store.save();
         return;
       }

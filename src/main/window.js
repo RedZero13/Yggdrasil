@@ -206,6 +206,13 @@ export class Window {
     wc.on('update-target-url', (_e, url) => { tab.hover = url; if (tab.id === tab.win.active) tab.win.send('hover', url); });
     wc.on('found-in-page', (_e, r) => { if (r.finalUpdate) tab.win.send('found', { index: r.activeMatchOrdinal, total: r.matches }); });
     wc.on('focus', () => { if (tab.win.visibleIds().includes(tab.id) && tab.win.active !== tab.id) { tab.win.active = tab.id; tab.win.changed(); } });
+    // Once someone has silenced a page's messages, it may still send them as fast as it can, and answering them all would hold up every window.
+    const [say] = wc.listeners('-run-dialog');
+    let unasked = 0;
+    if (say) wc.off('-run-dialog', say).on('-run-dialog', (info, done) => {
+      const from = Date.now();
+      say.call(wc, info, (...said) => { if (Date.now() - from > 30 || ++unasked < 50) done(...said); else setTimeout(done, 1000, ...said); });
+    });
     wc.on('unresponsive', () => tab.win.hung(tab));
     wc.on('responsive', () => tab.win.unhung(tab));
     wc.on('zoom-changed', (_e, way) => { if (tab.id === tab.win.active) tab.win.zoom(way === 'in' ? 0.1 : -0.1); }); // Control and the wheel.
@@ -709,7 +716,7 @@ export class Window {
   toggleSplit(id) {
     if (this.split && !this.splitHidden && !id) { this.split = null; return this.activate(this.active); }
     const left = this.active;
-    const other = id && id !== left ? id : this.open({ background: true, after: left }).id;
+    const other = id !== left && this.get(id) ? id : this.open({ background: true, after: left }).id;
     this.split = { left, right: other };
     this.splitHidden = false;
     return this.activate(id ? left : other);

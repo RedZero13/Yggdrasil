@@ -22,24 +22,25 @@ export class Pages {
   async capture(w, whole) {
     const wc = this.page(w, 'capture it');
     if (!wc) return;
-    let png;
-    if (!whole) png = (await wc.capturePage()).toPNG();
-    else {
-      const attached = wc.debugger.isAttached();
-      try {
+    const { title } = w.current;
+    const attached = wc.debugger.isAttached();
+    try {
+      let png;
+      if (!whole) png = (await wc.capturePage()).toPNG();
+      else {
         if (!attached) wc.debugger.attach('1.3');
         const { cssContentSize: size } = await wc.debugger.sendCommand('Page.getLayoutMetrics');
         const { data } = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: size.width, height: Math.min(size.height, TALLEST), scale: 1 } });
         png = Buffer.from(data, 'base64');
-      } catch (err) {
-        console.warn('Capture:', err.message);
-        w.send('notice', { text: 'This page couldn’t be captured.' });
-        return;
-      } finally { if (!attached && wc.debugger.isAttached()) wc.debugger.detach(); }
-    }
-    const file = this.browser.downloads.newPath(`${fileName(w.current.title)}.png`);
-    fs.writeFileSync(file, png);
-    this.kept(w, file, 'Capture saved');
+      }
+      if (!png.length) throw new Error('Nothing is drawn yet');
+      const file = this.browser.downloads.newPath(`${fileName(title)}.png`);
+      fs.writeFileSync(file, png);
+      this.kept(w, file, 'Capture saved');
+    } catch (err) { // The page isn't drawn yet, has gone, or the disk is full.
+      console.warn('Capture:', err.message);
+      if (!w.win.isDestroyed()) w.send('notice', { text: 'This page couldn’t be captured.' });
+    } finally { if (!wc.isDestroyed() && !attached && wc.debugger.isAttached()) wc.debugger.detach(); }
   }
 
   kept(w, file, text) {

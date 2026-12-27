@@ -61,7 +61,7 @@ async function inspect(url) {
 /** Opens Yggdrasil. If that fails, nothing is left running to keep the test process alive. */
 export async function launch(options) {
   const started = [];
-  try { return await start(options, started); } catch (err) { for (const stop of started) stop(); throw err; }
+  try { return await start(options, started); } catch (err) { for (const stop of started) stop(); if (started.log?.()) err.message += `\n${started.log().replace(/^\[\d+:.*(dbus|gpu|vaapi).*\n?/gm, '').slice(-3000)}`; throw err; }
 }
 
 async function start({ port, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ygg-test-')), settings, args = [], env = {} } = {}, started) {
@@ -77,6 +77,7 @@ async function start({ port, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'yg
   started.push(() => child.kill('SIGKILL'));
   const exited = new Promise((r) => { child.once('exit', r); });
   let log = '';
+  started.log = () => log;
   child.stderr.on('data', (d) => { log += d; });
   const [, nodeWs] = await until(() => log.match(/Debugger listening on (ws:\S+)/), 'main process');
   const [, chromeWs] = await until(() => log.match(/DevTools listening on (ws:\S+)/), 'DevTools');

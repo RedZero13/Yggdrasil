@@ -3,7 +3,10 @@ const LIMIT = 20_000;
 
 /** Local browsing history. `store.data` is { [url]: { t: title, n: visits, at: last visit } }. */
 export class History {
-  constructor(store) { this.store = store; }
+  constructor(store) {
+    this.store = store;
+    for (const [url, e] of Object.entries(store.data)) if (typeof e?.t !== 'string' || !Number.isFinite(e.n) || !Number.isFinite(e.at)) delete store.data[url]; // One damaged line must not stop every search.
+  }
 
   get entries() { return this.store.data; }
 

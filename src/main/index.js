@@ -697,6 +697,7 @@ class Browser {
     if (site) { this.push.drop(() => true); await this.sessions.clear(this.partitions()); }
   }
 
+  settle() { for (const s of Object.values(this.stores)) if (s !== this.sync.store) s.flush(); }
   flush() { this.suite.flush?.(); for (const s of Object.values(this.stores)) s.flush(); }
 
   quit() {
@@ -890,7 +891,7 @@ const api = (b) => ({
   forgetDevices: (w) => { const { origin } = new URL(w.siteInfo().url); b.devices.forget(b.sessions.get(w.partition(w.current)), (g) => g.origin === origin); w.reload(); },
   shareWith: (w, id, choice) => b.share.answer(w, id, choice),
   searchHints: (w, text) => b.searchHints(w, str(text)),
-  find: (w, text, opts) => { const wc = w.current?.view?.webContents; if (!wc) return; if (text) wc.findInPage(str(text), { forward: opts?.forward !== false, findNext: !!opts?.fresh }); else wc.stopFindInPage('clearSelection'); },
+  find: (w, text, opts) => { const wc = w.current?.view?.webContents; if (!wc) return; if (typeof text === 'string' && text) wc.findInPage(str(text), { forward: opts?.forward !== false, findNext: !!opts?.fresh }); else wc.stopFindInPage('clearSelection'); },
   focusSession: (_w, minutes) => b.toggleFocus(Number.isFinite(minutes) ? Math.min(240, Math.max(1, minutes)) : undefined),
 
   site: (w) => { const s = w.siteInfo(); return { ...s, devices: b.devices.of(b.sessions.get(w.partition(w.current)), s.url) }; },
@@ -1144,7 +1145,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   // Read before Chromium starts its GPU process and its component updater.
   let raw = {};
-  try { raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'yggdrasil', 'settings.json'), 'utf8')); } catch { /* first launch */ }
+  try { raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'yggdrasil', 'settings.json'), 'utf8')) ?? {}; } catch { /* first launch */ }
   if (raw['efficiency.gpu'] === false) app.disableHardwareAcceleration();
   Drm.prepare(raw['media.drm'] === true);
   aiAtStart = raw['ai.show'] === true;
@@ -1251,7 +1252,7 @@ else {
     ipcMain.on('page:login', (e, login) => browser.passwords.submitted(e, login));
 
     browser.start();
-    if (process.env.YGG_TEST) globalThis.yggBrowser = browser;
+    if (process.env.YGG_TEST) Object.assign(globalThis, { yggBrowser: browser, yggApi: methods });
   });
 
   app.on('second-instance', (_e, argv) => {

@@ -1,0 +1,59 @@
+# The stress test, after every change of version, on every system the browser is made for. By hand at any other time.
+name: Stress test
+on:
+  workflow_dispatch:
+  push: { paths: ['package.json', '.github/workflows/stress.yml'] }
+permissions:
+  contents: read
+concurrency:
+  group: stress-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  version:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-latest
+    outputs: { changed: '${{ steps.look.outputs.changed }}' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - id: look
+        env: { BEFORE: '${{ github.event.before }}', WHY: '${{ github.event_name }}' }
+        run: |
+          now=$(node -p 'require("./package.json").version')
+          was=$(git show "$BEFORE:package.json" 2>/dev/null | node -p 'JSON.parse(fs.readFileSync(0)).version' 2>/dev/null || true)
+          echo "Was ${was:-unknown}, now $now"
+          if [ "$WHY" = workflow_dispatch ] || [ "$was" != "$now" ] || git diff --name-only "$BEFORE" HEAD | grep -qx .github/workflows/stress.yml; then echo changed=yes >> "$GITHUB_OUTPUT"; fi
+  desktop:
+    needs: version
+    if: needs.version.outputs.changed == 'yes'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        parts: ['damage', 'load years', 'commands sync phone']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm }
+      - run: git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+      - run: npm ci
+      - run: npx install-electron
+      - if: runner.os == 'Linux' # Ubuntu 24.04 restricts the user namespaces that Chromium's sandbox needs.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm run stress -- ${{ matrix.parts }}
+  android:
+    needs: version
+    if: needs.version.outputs.changed == 'yes'
+    uses: ./.github/workflows/android.yml
+  apple:
+    needs: version
+    if: needs.version.outputs.changed == 'yes'
+    permissions: { contents: write } # It keeps what it built as drafts.
+    uses: ./.github/workflows/ios.yml
+  installers:
+    needs: version
+    if: needs.version.outputs.changed == 'yes'
+    uses: ./.github/workflows/installers.yml

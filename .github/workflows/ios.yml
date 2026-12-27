@@ -3,11 +3,12 @@
 name: iPhone and iPad app
 on:
   workflow_dispatch:
+  workflow_call:
   push: { paths: ['ios/**', 'src/phone/**', 'src/shared/**', 'scripts/ios.mjs', '.github/workflows/ios.yml'] }
 permissions:
   contents: write
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   GH_TOKEN: ${{ github.token }}
@@ -34,7 +35,7 @@ jobs:
       fail-fast: false
       matrix: { device: ['iPad Pro 11', 'iPhone 17'] }
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

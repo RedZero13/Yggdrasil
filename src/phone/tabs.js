@@ -1,12 +1,13 @@
 import { articleCode, articlePage, readingCode, readingCss } from '/shared/reading.js';
 import { ask, tell, on } from './native.js';
 import { changed, history, isApple, keepIcon, isOurs, nameOf, resolve, settings, suite, sync, tabsFile } from './state.js';
+import { web } from '/shared/syncer.js';
 import { closeAll, question, toast } from './sheet.js';
 
 const READ = 'https://read.yggdrasil.invalid/';
 const { data } = tabsFile;
 /** Tabs as they are right now. Private ones are never written down. */
-export const tabs = { list: data.tabs.map((t) => ({ ...t })), current: data.current };
+export const tabs = { list: data.tabs.filter((t) => t.id && (t.url === '' || web(t.url))).map((t) => ({ ...t, title: String(t.title ?? '') })), current: data.current };
 if (!tabs.list.length) tabs.list.push(fresh());
 if (!tabs.list.some((t) => t.id === tabs.current)) tabs.current = tabs.list[0].id;
 

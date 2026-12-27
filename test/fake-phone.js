@@ -27,7 +27,7 @@ export async function phone({ kept = {}, boot = {}, answers = {}, dark = false, 
   const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const problems = []; const told = [];
-  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('pageerror', (e) => problems.push(process.env.STACKS ? e.stack : e.message));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   await page.exposeFunction('yggHeard', async (text) => {
     const m = JSON.parse(text);
@@ -35,8 +35,8 @@ export async function phone({ kept = {}, boot = {}, answers = {}, dark = false, 
     if (m.do === 'save') kept[m.name] = m.text;
     if (!m.n) return null;
     if (m.do === 'boot') return { kept, dark, version: '0', device: 'Test phone', engine: '156', private: true, suite: !!process.env.YGG_SUITE_PHONE, isDefault: false, ...boot };
-    if (m.do === 'lock') return `locked:${btoa(m.text)}`;
-    if (m.do === 'unlock') return atob(m.text.slice(7));
+    if (m.do === 'lock') return `locked:${Buffer.from(m.text).toString('base64')}`;
+    if (m.do === 'unlock') return Buffer.from(m.text.slice(7), 'base64').toString();
     if (m.do === 'confirm' && !answers.confirm) return true;
     if (m.do === 'http') { // What the Android code does: one plain request.
       const r = await fetch(m.url, { redirect: m.follow ? 'follow' : 'manual', method: m.method, headers: m.headers, ...(m.body && { body: Buffer.from(m.body, 'base64') }) });
@@ -45,7 +45,7 @@ export async function phone({ kept = {}, boot = {}, answers = {}, dark = false, 
     return answers[m.do] ? answers[m.do](m) : null;
   });
   await page.addInitScript(() => {
-    globalThis.yggNative = { postMessage: (text) => { globalThis.yggHeard(text).then((ok) => { const { n } = JSON.parse(text); if (n) globalThis.yggNative.onmessage({ data: JSON.stringify({ re: n, ok }) }); }); } };
+    globalThis.yggNative = { postMessage: (text) => { const { n } = JSON.parse(text); const say = (m) => { if (n) globalThis.yggNative.onmessage({ data: JSON.stringify({ re: n, ...m }) }); }; globalThis.yggHeard(text).then((ok) => say({ ok }), (err) => say({ no: err.message })); } };
   });
   const k = {
     page, problems, told, kept,
