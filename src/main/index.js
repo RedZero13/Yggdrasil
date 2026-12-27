@@ -787,6 +787,7 @@ const several = (ids) => str(ids, 100_000).split(',').filter(Boolean);
 
 const api = (b) => ({
   ...b.suite.api(),
+  drawn: (w) => { w.drawn = true; if (w.loaded) w.appear(); },
   boot: (w) => ({
     state: w.state(), settings: b.settings.all(), dark: b.dark(), saved: b.savedForUi(), downloads: b.downloads.list(), engines: b.engines().map(({ id, name, bang }) => ({ id, name, bang })),
     commands: b.commands.list(), version: app.getVersion(), chrome: process.versions.chrome, updates: { ...b.updates.status, supported: b.updates.supported, edition: EDITION, engineDate: engineDate() }, drm: b.drm.status,

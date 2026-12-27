@@ -208,6 +208,18 @@ await check('dark mode follows the phone', async () => {
 await check('turning the phone keeps everything', async () => {
   sh('settings', 'put', 'system', 'accelerometer_rotation', '0'); sh('settings', 'put', 'system', 'user_rotation', '1'); await until(() => face('innerWidth > innerHeight'), 'on its side'); await wait(3000); picture('10-side'); sh('settings', 'put', 'system', 'user_rotation', '0'); await until(() => face('innerHeight > innerWidth'), 'upright');
 });
+if (process.env.NEXT_KEY) await check('an update signed with a new key goes on where the old one was, and a stranger’s is refused', async () => {
+  const facts = () => { const d = sh('dumpsys', 'package', APP); return { first: /firstInstallTime=(.*)/.exec(d)[1].trim(), last: /lastUpdateTime=(.*)/.exec(d)[1].trim() }; };
+  const before = facts();
+  let refused = ''; try { adb('install', '-r', process.env.OTHER_KEY); } catch (e) { refused = `${e.stdout}${e.stderr}`; }
+  assert.match(refused, /UPDATE_INCOMPATIBLE|signatures do not match/);
+  assert.match(adb('install', '-r', process.env.NEXT_KEY), /Success/);
+  const now = facts(); assert.equal(now.first, before.first); assert.notEqual(now.last, before.last);
+  await start(); await until(() => run(`${site}/second`, 'document.title === "Second"'), 'the tab came back');
+  await press('Menu'); await press('Settings'); await press('Sync'); // Its code is locked with a key only this app can use.
+  await until(() => face('/Synced/.test(document.querySelector("dialog:last-of-type").textContent)'), 'sync goes on'); picture('16-new-key');
+  while (await face('document.querySelectorAll("dialog[open]").length')) { back(); await wait(400); }
+});
 await check('nothing crashed or complained', () => {
   const log = adb('logcat', '-d');
   // The app being closed by anything but this test, and why.

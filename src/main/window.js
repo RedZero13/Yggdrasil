@@ -58,7 +58,7 @@ export class Window {
     wc.on('before-input-event', (e, input) => this.onKey(e, input));
     wc.on('render-process-gone', () => wc.reload());
     wc.on('context-menu', (_e, p) => { this.fieldMenu(p).catch(() => {}); });
-    wc.once('did-finish-load', () => { wc.setZoomFactor(browser.scale()); this.win.show(); this.focusContent(); });
+    wc.once('did-finish-load', () => { wc.setZoomFactor(browser.scale()); this.loaded = true; if (this.drawn) this.appear(); else setTimeout(() => this.appear(), 4000); });
     wc.loadURL('ygg://ui/index.html');
 
     this.win.on('resize', () => this.fit());
@@ -77,6 +77,14 @@ export class Window {
     const first = this.tabs.find((t) => t.id === saved?.active) ?? this.tabs.find((t) => t.spaceId === this.spaceId);
     if (tab) this.takeIn(tab); else if (first) this.activate(first.id); else this.open(webapp ? { url: webapp.url } : {});
     this.fit();
+  }
+
+  /** Shows the window once there's something in it: the interface says when it has drawn itself. If it never does, a few seconds are enough. */
+  appear() {
+    if (this.shown || this.win.isDestroyed()) return;
+    this.shown = true;
+    this.win.show();
+    this.focusContent();
   }
 
   // ── Tabs ────────────────────────────────────────────────────────────────

@@ -56,10 +56,19 @@ jobs:
       # The build people get. Android runs a debug build many times slower, and this image lets either be looked into.
       - run: |
           app=world.terratalesmedia.yggdrasil
-          adb install apk/release/app-release.apk
+          # Signed here with one throwaway key, and again with a second that the first one names as the next, as a real change of key is done.
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1); sign="${tools}apksigner"
+          for k in old new; do keytool -genkeypair -keystore $k.jks -storetype PKCS12 -alias key -keyalg RSA -keysize 3072 -validity 30 -storepass throwaway -dname CN=$k; done
+          "$sign" rotate --out history --old-signer --ks old.jks --ks-pass pass:throwaway --new-signer --ks new.jks --ks-pass pass:throwaway
+          only="--rotation-min-sdk-version 28 --v1-signing-enabled false --v2-signing-enabled false --v4-signing-enabled false"
+          "$sign" sign --ks old.jks --ks-pass pass:throwaway --out old.apk apk/release/app-release.apk
+          "$sign" sign --ks new.jks --ks-pass pass:throwaway $only --out stranger.apk apk/release/app-release.apk
+          "$sign" sign --ks new.jks --ks-pass pass:throwaway --lineage history $only --out new.apk apk/release/app-release.apk
+          adb install old.apk
           adb shell cmd package compile -m speed-profile -f $app
           adb shell getprop ro.build.type
       - run: node test/phone-device.mjs shots
+        env: { NEXT_KEY: new.apk, OTHER_KEY: stranger.apk }
       - if: always()
         run: sudo apt-get install -qq -y imagemagick > /dev/null 2>&1; montage $(ls shots/*.png | sort -V) -tile 5x -geometry 330x+6+6 -quality 72 sheet.jpg && echo SHEET && base64 -w 0 sheet.jpg && echo && echo SHEETEND
       - if: always()

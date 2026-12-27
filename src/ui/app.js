@@ -893,4 +893,5 @@ if (app.suite) { // See docs/ARCHITECTURE.md.
   join({ PAGES, TAB_GLYPH, home: homeParts, menu: MAIN, foot: side.querySelector('.foot-tools'), glyphs: GLYPH, clearers });
 }
 draw();
+call('drawn'); // The window stays hidden until now, so nobody sees it half made.
 for (const run of early) run();

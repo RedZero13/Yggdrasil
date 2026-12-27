@@ -143,3 +143,18 @@ test('a page that stops answering can be stopped, or waited for', async () => {
 });
 
 test('nothing went wrong along the way', () => assert.deepEqual(k.problems, []));
+
+test('a window appears only once it has something in it', async () => {
+  const seen = await k.main(async () => {
+    const b = globalThis.yggBrowser;
+    const w = b.newWindow();
+    const { show } = w.win;
+    const at = new Promise((r) => { w.win.show = () => { show.call(w.win); r(w.ui.webContents.executeJavaScript(`({ pane: !!document.querySelector('.pane *'), dressed: !!document.documentElement.dataset.theme })`)); }; });
+    const before = w.win.isVisible();
+    const drawn = await at;
+    const out = { before, ...drawn, after: w.win.isVisible(), late: !w.drawn };
+    w.win.close();
+    return out;
+  });
+  assert.deepEqual(seen, { before: false, pane: true, dressed: true, after: true, late: false });
+});
