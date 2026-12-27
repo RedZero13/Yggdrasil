@@ -118,7 +118,9 @@ test('locking clears the screen, and the file gives nothing away', async () => {
   assert.equal(await k.call('readNote', 'day-2026-12-26'), null);
   await wait(700);
   const file = path.join(k.profile, 'yggdrasil/notes.json');
-  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Harbour|Ines|4471|Fog|Front door/);
+  // Whole phrases: three or four letters turn up by chance in what's encrypted. Also under the base64 it's written in.
+  const raw = fs.readFileSync(file, 'utf8'); const under = JSON.stringify(raw).match(/[A-Za-z0-9+/=]{16,}/g).map((x) => Buffer.from(x, 'base64').toString('latin1')).join('\n');
+  for (const text of [raw, under]) assert.doesNotMatch(text, /Harbour|Ask Ines|4471#|Fog until|Front door/);
   if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 

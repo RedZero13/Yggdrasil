@@ -68,6 +68,10 @@ test('a page gets only the screen or tab that was picked', async () => {
   await title('Shared 1');
   await k.page(`document.title = 'Waiting'`);
   assert.equal(await k.main(() => globalThis.yggBrowser.share.open.size), 0);
+  // A tab that never gives its picture doesn't keep the question away.
+  await k.main(() => { for (const t of globalThis.yggBrowser.lastWindow.tabs) if (t.url.endsWith('/shown')) t.view.webContents.capturePage = () => new Promise(() => {}); });
+  await click('button'); await form.getByText('/shown').waitFor();
+  await k.ui.keyboard.press('Escape'); await until(async () => (await k.current()).title.startsWith('No: '), 'closed again');
 });
 
 test('a page gets only the device that was picked, and it can be taken back', async () => {
@@ -116,7 +120,8 @@ test('a page gets only the device that was picked, and it can be taken back', as
 test('leaving a page with unsaved words asks first', async () => {
   await k.main(() => { globalThis.yggBrowser.lastWindow.open({ url: 'http://write.test/write' }); });
   await title('Write');
-  const typing = async () => { await click('textarea'); await k.main(() => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; wc.sendInputEvent({ type: 'char', keyCode: 'a' }); }); await until(() => k.main(() => globalThis.yggBrowser.lastWindow.current.dirty), 'typing noticed'); };
+  const typing = async () => { await until(async () => { await click('textarea'); return k.page(`document.activeElement?.localName === 'textarea'`); }, 'the field is ready'); // Clicks before the page is drawn go nowhere.
+    await k.main(() => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; wc.sendInputEvent({ type: 'char', keyCode: 'a' }); }); await until(() => k.main(() => globalThis.yggBrowser.lastWindow.current.dirty), 'typing noticed'); };
   await typing();
   await k.call('go', 'http://write.test/other');
   await until(() => k.main(() => globalThis.asked.length === 1), 'asked before going');

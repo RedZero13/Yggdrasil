@@ -24,7 +24,8 @@ export class Share {
     const [sources, pictures] = await Promise.all([
       // While macOS asks whether screens may be recorded this gives no answer, and tabs can be shared without it.
       Promise.race([desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: SIZE }).catch(() => []), new Promise((r) => { setTimeout(r, 4000, []); })]),
-      Promise.all(tabs.map((t) => t.view.webContents.capturePage().then((i) => (i.isEmpty() ? null : i.resize({ width: SIZE.width }).toDataURL()), () => null))),
+      // A tab that isn't on screen may never give its picture. Then it's offered without one.
+      Promise.all(tabs.map((t) => Promise.race([t.view.webContents.capturePage().then((i) => (i.isEmpty() ? null : i.resize({ width: SIZE.width }).toDataURL()), () => null), new Promise((r) => { setTimeout(r, 1500, null); })]))),
     ]);
     const id = randomUUID();
     const kind = (s) => (s.id.startsWith('screen') ? 'screen' : 'window');
