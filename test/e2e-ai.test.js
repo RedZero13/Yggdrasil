@@ -38,7 +38,7 @@ test('one switch brings it all back', async () => {
   await k.ui.getByRole('button', { name: 'AI and translation' }).click();
   await k.ui.getByRole('switch', { name: 'AI features and AI answers' }).click();
   await k.ui.getByRole('button', { name: 'Restart', exact: true }).waitFor();
-  await k.main(() => globalThis.yggBrowser.shields.rebuild());
+  assert.ok(await k.main(async () => { const s = globalThis.yggBrowser.shields; const before = s.engine; s.engine = null; const first = s.rebuild(); s.rebuild(); await first; const ready = !!s.engine; s.engine ??= before; return ready; }), 'one that was overtaken is done when the newest is');
   await k.go('http://duckduckgo.com/');
   assert.equal(await shown('.chat'), true);
   const { profile } = k;

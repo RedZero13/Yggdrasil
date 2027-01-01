@@ -130,7 +130,9 @@ async function start({ port, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'yg
   const close = async ({ late = false } = {}) => {
     await main(({ dialog }) => { dialog.showMessageBoxSync = () => 0; setTimeout(() => globalThis.yggBrowser.quit(), 50); }); // Nobody is here to say whether to leave unsaved words.
     evaluate.detach();
+    let killed = false;
     const forced = setTimeout(() => {
+      killed = true;
       // Where it hangs is the first thing anyone will want to know.
       if (process.env.CI && mac) try { console.log(execFileSync('sample', [String(child.pid), '1', '-mayDie'], { encoding: 'utf8' }).split('\n').slice(0, 90).join('\n')); } catch { /* it ended after all */ }
       child.kill('SIGKILL');
@@ -143,7 +145,7 @@ async function start({ port, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'yg
     const held = /(Quitting took too long|Part of the browser did not finish).*/.exec(log)?.[0];
     if (held) console.log(held);
     if (held && !late) throw new Error(`It had to be ended: ${held}\n${log.slice(-800)}`);
-    if (code !== 0) throw new Error(`Yggdrasil exited with ${code}\n${log.slice(-800)}`);
+    if (code !== 0 && !(held && code === null && !killed)) throw new Error(`Yggdrasil exited with ${code}\n${log.slice(-800)}`);
   };
   return { exited, log: () => log, detach: () => evaluate.detach(), ui, main, state, current, call, page, go, press, profile, problems, close };
 }

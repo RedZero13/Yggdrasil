@@ -25,11 +25,20 @@ before(async () => {
 after(async () => { await k?.close(); server?.closeAllConnections(); server?.close(); });
 
 const title = async (t) => until(async () => (await k.current()).title === t, `the title ${t}`);
-const click = (sel) => k.main(async (_e, s) => {
+const touch = (sel) => k.main(async (_e, s) => {
   const wc = globalThis.yggBrowser.lastWindow.current.view.webContents;
   const p = await wc.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(s)}).getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
   for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, button: 'left', clickCount: 1, ...p });
 }, sel);
+/** A made-up click can get lost on its way to a page that has just opened. One that arrives has to do what it should. */
+const click = async (sel) => {
+  for (let n = 0; n < 4; n++) {
+    await k.page(`window.hit = false; addEventListener('click', () => { window.hit = true; }, { once: true, capture: true }); 0`);
+    await touch(sel);
+    if (await until(async () => (await k.page('window.hit')) !== false, 'the click', 1000).catch(() => false)) return;
+  }
+  throw new Error('The page never got the click.');
+};
 
 test('a site that asks for a name and password itself can be signed in to', async () => {
   await k.call('go', 'http://router.test/secret');
@@ -79,9 +88,8 @@ test('a page gets only the device that was picked, and it can be taken back', as
   await title('Device');
   const form = k.ui.locator('.devices');
   for (const kind of ['usb', 'hid', 'serial']) { // Chromium really asks. Little is plugged in here.
-    await k.page(`document.title = 'Device'; window.kind = '${kind}'; window.hit = false; addEventListener('click', () => { window.hit = true; }, { once: true, capture: true }); 0`);
-    for (let n = 0; n < 3 && !(await k.page('window.hit')); n++) { await click('button'); await until(() => k.page('window.hit'), 'the click', 1500).catch(() => {}); } // A made-up click can get lost. One that arrives must bring the question.
-    assert.ok(await k.page('window.hit'), 'the click reached the page');
+    await k.page(`document.title = 'Device'; window.kind = '${kind}'; 0`);
+    await click('button');
     await form.getByText('Nothing suitable is connected').or(form.getByRole('radio')).first().waitFor(); // A test machine may have a port or a keyboard of its own.
     assert.equal(await form.getByRole('button', { name: 'Connect' }).isDisabled(), !(await form.getByRole('radio').count()));
     await k.ui.keyboard.press('Escape');

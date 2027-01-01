@@ -746,8 +746,15 @@ class Browser {
       if (++waited < 12) return;
       clearInterval(this.leaving);
       console.warn(`Quitting took too long with ${this.windows.size} windows open, so it was ended.`);
-      this.finish().finally(() => app.exit(0));
+      this.finish().finally(() => this.end());
     }, 500);
+  }
+
+  /** macOS's own print window holds the whole app, and even this kind of ending waits for it. By now everything is written down. */
+  end() {
+    setTimeout(() => process.kill(process.pid, 'SIGKILL'), 2000);
+    setTimeout(() => app.exit(0), 500);
+    for (const ses of this.sessions.known.values()) { ses.flushStorageData(); ses.cookies.flushStore().catch(() => {}); } // So nobody is signed out by it.
   }
 
   /** Everything that's done before the end, once, and not for ever. What people have made is written down either way. */
@@ -1330,6 +1337,6 @@ else {
     e.preventDefault();
     done = true;
     // Asking again before Electron has finished being told no is ignored, and after a signal to quit that left it running for good.
-    browser.finish().finally(() => { setTimeout(() => app.quit(), 0); setTimeout(() => app.exit(0), 3000); });
+    browser.finish().finally(() => { setTimeout(() => app.quit(), 0); setTimeout(() => browser.end(), 3000); });
   });
 }

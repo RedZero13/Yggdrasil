@@ -32,6 +32,7 @@ after(async () => { await k?.close(); await net?.close(); });
 
 async function audit(where) {
   await wait(350);
+  await k.ui.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => Promise.race([a.finished.catch(() => {}), new Promise((r) => { setTimeout(r, 3000); })])))); // Colours are only right once it has faded in.
   if (!await k.ui.evaluate(() => !!globalThis.axe)) await k.ui.evaluate(axe);
   const found = await k.ui.evaluate(async () => (await globalThis.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] })).violations
     .map((v) => `${v.id}: ${v.nodes.slice(0, 4).map((n) => `${n.target} ${n.any[0]?.message ?? ''}`).join(' | ')}`));

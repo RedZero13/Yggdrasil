@@ -33,7 +33,10 @@ export class Shields extends EventEmitter {
     return Date.parse(JSON.parse(fs.readFileSync(path.join(this.bundled, 'snapshot.json'), 'utf8')).date);
   }
 
-  async rebuild() {
+  /** Done when the newest rebuild is: one that was overtaken waits for the one that overtook it. */
+  rebuild() { return (this.latest = this.compile()); }
+
+  async compile() {
     const run = (this.run = Symbol('run'));
     const groups = GROUPS.filter((g) => (g === 'ai' ? !this.settings.get('ai.show') : this.settings.get(`shields.${g}`)));
     const custom = this.settings.get('shields.custom');
@@ -60,7 +63,7 @@ export class Shields extends EventEmitter {
       this.emit('failed', err);
       return;
     }
-    if (run !== this.run) return; // A newer rebuild superseded this one.
+    if (run !== this.run) return this.latest; // A newer rebuild superseded this one.
     this.engine = FiltersEngine.deserialize(bytes);
     for (const f of fs.readdirSync(this.cache)) {
       if (f.startsWith('engine-') && f !== path.basename(out)) fs.rmSync(path.join(this.cache, f), { force: true });

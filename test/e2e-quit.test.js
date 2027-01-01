@@ -16,6 +16,18 @@ test('a part that never finishes doesn’t either', async () => {
   await k.main(() => { globalThis.yggBrowser.cast.close = () => new Promise(() => {}); });
   const from = Date.now(); await k.close({ late: true }); assert.ok(Date.now() - from > 5000, 'it was given time');
 });
+test('not even when the system holds it, as macOS does while its print window is open', async () => {
+  const net = await serve({ '/in': { headers: { 'set-cookie': 'who=ada; Max-Age=86400' }, body: '<title>In</title><script>localStorage.at = "here"</script>' }, '/see': '<title>See</title>' });
+  let k = await launch({ port: net.port, settings: { 'shields.https': false } });
+  await k.go('http://a.test/in');
+  await k.main(({ app }) => { const b = globalThis.yggBrowser; b.stores.saved.data.note = 'kept too'; b.stores.saved.save(); b.lastWindow.win.on('close', (e) => e.preventDefault()); app.exit = () => {}; });
+  await k.close({ late: true });
+  assert.match(fs.readFileSync(path.join(k.profile, 'yggdrasil', 'saved.json'), 'utf8'), /kept too/);
+  k = await launch({ port: net.port, profile: k.profile });
+  await k.go('http://a.test/see');
+  assert.equal(await k.page('document.cookie + localStorage.at'), 'who=adahere', 'still signed in');
+  await k.close(); await net.close();
+});
 test('staying with unsaved words calls quitting off', async () => {
   const net = await serve({ '/w': '<title>W</title><textarea></textarea><script>onbeforeunload = (e) => { e.preventDefault(); return "x"; }</script>' });
   const k = await launch({ port: net.port, settings: { 'shields.https': false } });
