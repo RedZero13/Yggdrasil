@@ -19,12 +19,19 @@ before(async () => {
   });
   put('downloads', Array.from({ length: 4000 }, (_, i) => ({ id: `d${i}`, name: `file${i}.pdf`, url: 'https://f.example/', path: `/tmp/none/file${i}.pdf`, state: 'completed', at: now - i * 1000, size: 1000 })));
   put('settings', { 'shields.https': false, 'tabs.marks': true });
+  await (await launch({ profile, port: net.port })).close(); // The very first start also prepares the filter lists, which has nothing to do with the years.
   const from = Date.now(); k = await launch({ profile, port: net.port }); opened = Date.now() - from;
 });
 after(async () => { await k?.close(); await net?.close(); });
 const timed = async (what, fn, most) => { const from = Date.now(); await fn(); const took = Date.now() - from; console.log(`${what}: ${took} ms`); assert.ok(took < most, `${what} took ${took} ms`); };
 
 test('it opens', () => { console.log(`opens in ${opened} ms`); assert.ok(opened < 8000, `${opened} ms`); assert.deepEqual(k.problems, []); });
+test('Home doesn’t draw years of tasks at once, and the rest are a press away', async () => {
+  const rows = k.ui.locator('.home .tasks li'); assert.equal(await rows.count(), 50);
+  assert.ok(await k.ui.evaluate(() => document.querySelectorAll('*').length) < 3000);
+  await k.ui.locator('.home').getByRole('button', { name: 'Show more' }).click(); assert.equal(await rows.count(), 250);
+  assert.ok(await k.ui.evaluate(() => document.activeElement.closest('li') === document.querySelectorAll('.home .tasks li')[50]), 'the cursor goes on to the next one');
+});
 test('pages of the library open quickly', async () => {
   for (const [id, find] of [['open.history', 'Story number'], ['open.bookmarks', 'Bookmark'], ['open.downloads', 'file'], ['open.later', 'Later']]) await timed(id, async () => { await k.call('command', id); await k.ui.locator('.pane.current, .pane').getByText(find).first().waitFor(); }, 2500);
   assert.deepEqual(k.problems, []);
@@ -53,7 +60,7 @@ test('keeping one more thing doesn’t hold the window up', async () => {
   console.log(`longest pauses: ${pauses.join(' and ')} ms`); assert.ok(Math.min(...pauses) < (process.env.CI ? 900 : 300), `${pauses.join(' and ')} ms`);
 });
 test('an hour of browsing leaves no pile of memory behind', async () => {
-  const heap = () => k.main(async ({ webContents }) => { const ui = globalThis.yggBrowser.lastWindow.ui.webContents; try { ui.debugger.attach('1.3'); } catch { /* Already. */ } await ui.debugger.sendCommand('HeapProfiler.collectGarbage'); const { usedSize } = await ui.debugger.sendCommand('Runtime.getHeapUsage'); globalThis.gc?.(); return { ui: Math.round(usedSize / 1e6), main: Math.round(process.memoryUsage().heapUsed / 1e6), views: webContents.getAllWebContents().length }; });
+  const heap = () => k.main(async ({ webContents }) => { const ui = globalThis.yggBrowser.lastWindow.ui.webContents; try { ui.debugger.attach('1.3'); } catch { /* Already. */ } await ui.debugger.sendCommand('HeapProfiler.collectGarbage'); const { usedSize } = await ui.debugger.sendCommand('Runtime.getHeapUsage'); process.getBuiltinModule('v8').setFlagsFromString('--expose-gc'); process.getBuiltinModule('vm').runInNewContext('gc')(); return { ui: Math.round(usedSize / 1e6), main: Math.round(process.memoryUsage().heapUsed / 1e6), views: webContents.getAllWebContents().length }; });
   const round = async () => { for (let i = 0; i < 60; i++) { await k.main((_e, n) => { const w = globalThis.yggBrowser.lastWindow; const t = w.open({ url: `http://a.test/x${n}` }); setTimeout(() => w.close(t.id), 250); }, i); await new Promise((r) => { setTimeout(r, 60); }); } await new Promise((r) => { setTimeout(r, 1500); }); };
   await round(); const first = await heap(); await round(); await round(); const last = await heap();
   console.log(JSON.stringify({ first, last })); assert.ok(last.ui - first.ui < 12 && last.main - first.main < 40, JSON.stringify({ first, last })); assert.ok(last.views <= first.views + 2);

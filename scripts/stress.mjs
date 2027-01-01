@@ -28,7 +28,7 @@ const one = (file) => new Promise((done) => {
   child.on('close', (code) => {
     passed += Number(/^ℹ pass (\d+)/m.exec(out)?.[1] ?? 0);
     console.log(`${code ? '✖' : '✔'} ${name} (${Math.round((Date.now() - from) / 1000)} s)`);
-    if (code) { failed.push(name); const at = out.indexOf('failing tests:'); console.log((at < 0 ? out.slice(-6000) : out.slice(at, at + 12_000)).replace(/^/gm, '  ')); }
+    if (code) { failed.push(name); const at = out.indexOf('failing tests:'); const where = out.indexOf('Call graph:'); if (where >= 0) console.log(out.slice(where, where + 9000)); console.log((at < 0 ? out.slice(-6000) : out.slice(at, at + 12_000)).replace(/^/gm, '  ')); }
     done();
   });
 });

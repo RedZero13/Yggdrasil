@@ -736,6 +736,28 @@ class Browser {
     } });
   }
 
+  /** Someone asked to quit, so it has to end, even if a window won't close. Unless they chose to stay with a page. */
+  seeOut() {
+    clearInterval(this.leaving);
+    let waited = 0;
+    this.leaving = setInterval(() => {
+      if (!this.quitting || this.ending) { clearInterval(this.leaving); return; }
+      if ([...this.windows].some((w) => w.checking || w.asking)) { waited = 0; return; } // It's their turn.
+      if (++waited < 12) return;
+      clearInterval(this.leaving);
+      console.warn(`Quitting took too long with ${this.windows.size} windows open, so it was ended.`);
+      this.finish().finally(() => app.exit(0));
+    }, 500);
+  }
+
+  /** Everything that's done before the end, once, and not for ever. What people have made is written down either way. */
+  finish() {
+    const most = this.settings.get('privacy.clear') ? 60_000 : 10_000; // Clearing what they browsed is a promise, so it gets longer.
+    let late;
+    this.ending ??= Promise.race([this.shutdown(), new Promise((r) => { late = setTimeout(() => { console.warn('Part of the browser did not finish in time.'); this.flush(); r(); }, most); })]).catch(console.error).finally(() => clearTimeout(late));
+    return this.ending;
+  }
+
   async shutdown() {
     const sure = async (what) => { try { await what(); } catch (err) { console.error(err); } }; // One part failing must not keep the others from being done.
     const clear = this.settings.get('privacy.clear');
@@ -1301,13 +1323,13 @@ else {
       text: auth.isProxy ? 'is a proxy on this network, and asks for a name and password.' : `asks for a name and password.${open ? ' This connection isn’t encrypted, so others on the network could read them.' : ''}`,
       reply: (yes, _remember, typed) => (yes ? reply(String(typed?.user ?? ''), String(typed?.password ?? '')) : reply()) });
   });
-  app.on('before-quit', () => { if (browser) browser.quitting = true; });
+  app.on('before-quit', () => { if (browser) { browser.quitting = true; browser.seeOut(); } });
   app.on('before-quit', () => { if (browser && !browser.keepSession) { browser.saveSession(true); browser.keepSession = true; } });
   app.on('will-quit', (e) => {
     if (done || !browser) return;
     e.preventDefault();
     done = true;
     // Asking again before Electron has finished being told no is ignored, and after a signal to quit that left it running for good.
-    browser.shutdown().catch(console.error).finally(() => setTimeout(() => app.quit(), 0));
+    browser.finish().finally(() => { setTimeout(() => app.quit(), 0); setTimeout(() => app.exit(0), 3000); });
   });
 }

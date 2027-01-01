@@ -40,18 +40,22 @@ const PANELS = {
   },
   tasks() {
     const list = h('ul.tasks');
+    let most = 50; // Someone with years of tasks shouldn't wait for all of them each time Home opens.
+    const more = h('button.quiet', { onclick: () => { const at = most; most += 200; panel.update(); list.children[at]?.querySelector('input').focus(); } }, 'Show more');
     const heard = h('span.heard', { role: 'status' });
     const input = h('input', { type: 'text', placeholder: 'Call Sam tomorrow 3pm', 'aria-label': 'Add a task', async oninput() { const due = this.value.trim() ? await call('readWhen', this.value) : null; heard.textContent = due ? sayWhen(due, new Date(), h12()) : ''; } });
     const done = h('button.quiet', { onclick: () => call('clearDone') });
     const form = h('form.inline', { onsubmit: (e) => { e.preventDefault(); call('addTask', input.value); input.value = ''; heard.textContent = ''; } }, input, heard, h('button', { 'aria-label': 'Add task' }, 'Add'));
-    return { body: [form, list, done], update() {
+    const panel = { body: [form, list, more, done], update() {
       const tasks = [...app.saved.tasks].sort((a, b) => a.done - b.done || (a.due ?? Infinity) - (b.due ?? Infinity));
-      reconcile(list, tasks, (t) => t.id, (t) => h('li', h('label', h('input', { type: 'checkbox', onchange: (e) => call('task', t.id, { done: e.target.checked }) }), h('span', t.text), h('time.due')), iconButton('x', `Delete ${t.text}`, () => call('task', t.id, null))),
+      more.hidden = tasks.length <= most;
+      reconcile(list, tasks.slice(0, most), (t) => t.id, (t) => h('li', h('label', h('input', { type: 'checkbox', onchange: (e) => call('task', t.id, { done: e.target.checked }) }), h('span', t.text), h('time.due')), iconButton('x', `Delete ${t.text}`, () => call('task', t.id, null))),
         (el, t) => { el.querySelector('input').checked = t.done; el.classList.toggle('done', t.done); const due = el.querySelector('.due'); due.textContent = t.due ? sayWhen(t.due, new Date(), h12()) : ''; due.classList.toggle('late', !t.done && t.due < Date.now()); });
       const n = app.saved.tasks.filter((t) => t.done).length;
       done.hidden = !n;
       done.textContent = `Clear ${n} done`;
     } };
+    return panel;
   },
   updates() {
     const list = h('div.updates');
@@ -124,10 +128,14 @@ const PANELS = {
     let timer;
     const area = h('textarea', { placeholder: 'Write anything. It stays on this computer.', 'aria-label': 'Note', value: app.saved.note, oninput() {
       app.saved.note = this.value;
+      fit();
       clearTimeout(timer);
       timer = setTimeout(() => call('note', this.value), 300);
     } });
-    return { body: [area], update() { if (document.activeElement !== area && area.value !== app.saved.note) area.value = app.saved.note; } };
+    // Something pasted without a single space, such as a picture as text, takes the interface's own font seconds to lay out.
+    const fit = () => { area.style.fontFamily = /\S{5000}/.test(area.value) ? 'sans-serif' : ''; };
+    fit();
+    return { body: [area], update() { if (document.activeElement !== area && area.value !== app.saved.note) { area.value = app.saved.note; fit(); } } };
   },
   focus() {
     const n = h('p.figure');

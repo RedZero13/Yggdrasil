@@ -461,7 +461,11 @@ export class Window {
   leave(tabs) {
     this.activate(tabs[0].id);
     const where = tabs.length > 1 ? `${tabs.length} tabs` : hostOf(tabs[0].url);
-    return dialog.showMessageBoxSync(this.win, { type: 'question', message: say('Leave without saving?'), detail: say(`What you typed in ${where} may be lost.`), buttons: ['Leave', 'Stay'].map((b) => say(b)), defaultId: 1, cancelId: 1, noLink: true }) === 0;
+    this.asking = true;
+    const go = dialog.showMessageBoxSync(this.win, { type: 'question', message: say('Leave without saving?'), detail: say(`What you typed in ${where} may be lost.`), buttons: ['Leave', 'Stay'].map((b) => say(b)), defaultId: 1, cancelId: 1, noLink: true }) === 0;
+    this.asking = false;
+    if (!go) { this.browser.quitting = false; this.browser.keepSession = false; } // Staying also calls off quitting.
+    return go;
   }
   async closeSafely() {
     if (this.checking) return;
@@ -471,7 +475,7 @@ export class Window {
     this.sure = !held.length || this.leave(held);
     this.checking = false;
     const { quitting } = this.browser;
-    if (this.sure) { if (quitting) this.browser.quit(); else this.win.close(); } else { this.browser.quitting = false; this.browser.keepSession = false; }
+    if (this.sure) { if (quitting) this.browser.quit(); else this.win.close(); }
   }
 
   close(id, { sure = false } = {}) {

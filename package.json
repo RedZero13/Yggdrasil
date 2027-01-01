@@ -1,7 +1,7 @@
 {
   "name": "yggdrasil",
   "productName": "Yggdrasil",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Yggdrasil, connecting to the worlds. A private, efficient Chromium browser with a command centre for a home screen.",
   "license": "MPL-2.0",
   "type": "module",

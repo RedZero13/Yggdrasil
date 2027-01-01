@@ -35,6 +35,7 @@ export async function serve(routes) {
     res.end(body);
   });
   await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
+  server.unref(); // A test that fails before closing it must not wait here until its time is up.
   return { port: server.address().port, seen, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) };
 }
 
@@ -126,19 +127,22 @@ async function start({ port, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'yg
     wc.sendInputEvent({ type: 'keyDown', keyCode: a.keyCode, modifiers: a.modifiers });
     wc.sendInputEvent({ type: 'keyUp', keyCode: a.keyCode, modifiers: a.modifiers });
   }, { keyCode, modifiers: modifiers.map((m) => (m === 'mod' ? (mac ? 'meta' : 'control') : m)), where });
-  const close = async () => {
+  const close = async ({ late = false } = {}) => {
     await main(({ dialog }) => { dialog.showMessageBoxSync = () => 0; setTimeout(() => globalThis.yggBrowser.quit(), 50); }); // Nobody is here to say whether to leave unsaved words.
     evaluate.detach();
     const forced = setTimeout(() => {
       // Where it hangs is the first thing anyone will want to know.
       if (process.env.CI && mac) try { console.log(execFileSync('sample', [String(child.pid), '1', '-mayDie'], { encoding: 'utf8' }).split('\n').slice(0, 90).join('\n')); } catch { /* it ended after all */ }
       child.kill('SIGKILL');
-    }, 8000 * SLOW);
+    }, 20_000 * (SLOW > 1 ? 2 : 1)); // Longer than Yggdrasil gives itself.
     const code = await exited;
     clearTimeout(forced);
     await browser.close().catch(() => {});
     const wrong = log.indexOf('Went wrong in the main process:');
     if (wrong >= 0) throw new Error(log.slice(wrong, wrong + 1500));
+    const held = /(Quitting took too long|Part of the browser did not finish).*/.exec(log)?.[0];
+    if (held) console.log(held);
+    if (held && !late) throw new Error(`It had to be ended: ${held}\n${log.slice(-800)}`);
     if (code !== 0) throw new Error(`Yggdrasil exited with ${code}\n${log.slice(-800)}`);
   };
   return { exited, log: () => log, detach: () => evaluate.detach(), ui, main, state, current, call, page, go, press, profile, problems, close };

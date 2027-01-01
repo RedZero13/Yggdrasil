@@ -29,7 +29,7 @@ before(async () => {
     const quiet = (wc) => { wc.print = () => {}; }; webContents.getAllWebContents().forEach(quiet); app.on('web-contents-created', (_e, wc) => quiet(wc));
   });
 });
-after(async () => { await k?.close(); await net?.close(); });
+after(async () => { await k?.close({ late: true }); await net?.close(); }); // A page here may have left one of the system's own windows open. It has to end all the same.
 beforeEach(() => { k.problems.length = 0; });
 const fine = async (what) => {
   assert.deepEqual(await k.main(() => globalThis.bad.splice(0)), [], what);
@@ -61,7 +61,8 @@ test('windows closed before they were drawn', async () => {
 test('pages that crash, again and again', async () => {
   for (let i = 0; i < 8; i++) {
     await k.go(`http://a.test/p${i}`);
-    await k.main(() => globalThis.yggBrowser.lastWindow.current.view.webContents.forcefullyCrashRenderer());
+    // Ubuntu holds on to a crashed page until its crash report is written, which can take longer than any test should wait.
+    await k.main((_e, end) => { const wc = globalThis.yggBrowser.lastWindow.current.view.webContents; if (end) process.kill(wc.getOSProcessId(), 'SIGKILL'); else wc.forcefullyCrashRenderer(); }, !!process.env.CI && process.platform === 'linux');
     await until(async () => (await k.current()).error?.kind === 'crashed', 'the crash to show').catch(async (err) => { throw new Error(`${err.message}, round ${i}: ${JSON.stringify(await k.current()).slice(0, 600)}`); });
     await k.call('command', 'page.reload');
     await until(async () => { const t = await k.current(); return !t.error && t.title === `P${i}`; }, 'the page back');
