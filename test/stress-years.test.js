@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { launch, serve, until } from './harness.js';
+import { launch, serve, SLOW, until } from './harness.js';
 
 let k; let net; let opened;
 const day = 86_400_000; const now = Date.now();
@@ -23,9 +23,9 @@ before(async () => {
   const from = Date.now(); k = await launch({ profile, port: net.port }); opened = Date.now() - from;
 });
 after(async () => { await k?.close(); await net?.close(); });
-const timed = async (what, fn, most) => { const from = Date.now(); await fn(); const took = Date.now() - from; console.log(`${what}: ${took} ms`); assert.ok(took < most, `${what} took ${took} ms`); };
+const timed = async (what, fn, most) => { const from = Date.now(); await fn(); const took = Date.now() - from; console.log(`${what}: ${took} ms`); assert.ok(took < most * SLOW, `${what} took ${took} ms`); };
 
-test('it opens', () => { console.log(`opens in ${opened} ms`); assert.ok(opened < 8000, `${opened} ms`); assert.deepEqual(k.problems, []); });
+test('it opens', () => { console.log(`opens in ${opened} ms`); assert.ok(opened < 4000 * SLOW, `${opened} ms`); assert.deepEqual(k.problems, []); });
 test('Home doesn’t draw years of tasks at once, and the rest are a press away', async () => {
   const rows = k.ui.locator('.home .tasks li'); assert.equal(await rows.count(), 50);
   assert.ok(await k.ui.evaluate(() => document.querySelectorAll('*').length) < 3000);
@@ -37,7 +37,8 @@ test('pages of the library open quickly', async () => {
   assert.deepEqual(k.problems, []);
 });
 test('the rest of a long list follows, by wheel and by keyboard', async () => {
-  await k.call('command', 'open.later'); const rows = k.ui.locator('.library .rows .row'); await until(async () => await rows.count() >= 200 && await rows.count() < 1000, 'the first rows');
+  const rows = k.ui.locator('.library .rows .row'); await k.ui.evaluate(() => { document.querySelector('.library .rows .row').dataset.before = '1'; });
+  await k.call('command', 'open.later'); await until(async () => await k.ui.locator('[data-before]').count() === 0, 'the list to open anew'); await until(async () => await rows.count() >= 200 && await rows.count() < 1000, 'the first rows');
   const before = await rows.count(); await k.ui.locator('.library .content').evaluate((e) => { e.scrollTop = e.scrollHeight; }); await until(async () => await rows.count() > before, 'more rows');
   // At once, or coming near to it opens it first.
   const n = await rows.count(); await k.ui.locator('.library .more').evaluate((e) => { e.focus(); e.click(); }); await until(async () => await rows.count() > n, 'more by keyboard');

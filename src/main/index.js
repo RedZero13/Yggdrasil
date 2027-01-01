@@ -750,10 +750,9 @@ class Browser {
     }, 500);
   }
 
-  /** macOS's own print window holds the whole app, and even this kind of ending waits for it. By now everything is written down. */
+  /** The last resort, once everything is written down. Not app.exit: macOS's own print window holds that up too, and it stops our timers first. */
   end() {
-    setTimeout(() => process.kill(process.pid, 'SIGKILL'), 2000);
-    setTimeout(() => app.exit(0), 500);
+    setTimeout(() => process.kill(process.pid, 'SIGKILL'), 1500);
     for (const ses of this.sessions.known.values()) { ses.flushStorageData(); ses.cookies.flushStore().catch(() => {}); } // So nobody is signed out by it.
   }
 

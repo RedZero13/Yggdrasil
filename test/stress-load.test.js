@@ -1,7 +1,7 @@
 // A great deal of everything at once: tabs, windows, crashes, history, and pages that mean harm.
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
-import { launch, serve, until, wait } from './harness.js';
+import { launch, serve, SLOW, until, wait } from './harness.js';
 
 let k; let net;
 const hostile = {
@@ -34,7 +34,7 @@ beforeEach(() => { k.problems.length = 0; });
 const fine = async (what) => {
   assert.deepEqual(await k.main(() => globalThis.bad.splice(0)), [], what);
   assert.deepEqual(k.problems.filter((p) => !/ERR_ABORTED/.test(p)), [], what);
-  const from = Date.now(); await k.call('boot'); const took = Date.now() - from; assert.ok(took < 1500, `${what}: the interface took ${took} ms to answer`);
+  const from = Date.now(); await k.call('boot'); const took = Date.now() - from; assert.ok(took < 1500 * SLOW, `${what}: the interface took ${took} ms to answer`);
 };
 const only = async () => { await k.main(() => { const w = globalThis.yggBrowser.lastWindow; w.closed.length = 0; for (const t of [...w.tabs]) if (t.id !== w.active) w.close(t.id); }); await k.call('command', 'tab.new'); await k.main(() => { const w = globalThis.yggBrowser.lastWindow; for (const t of [...w.tabs]) if (t.id !== w.active) w.close(t.id); }); };
 

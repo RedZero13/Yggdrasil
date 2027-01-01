@@ -8,7 +8,7 @@ import electron from 'electron';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const mac = process.platform === 'darwin';
-const SLOW = process.env.CI ? 4 : 1; // Hosted machines are small and run several suites at once.
+export const SLOW = process.env.CI ? 4 : 1; // Hosted machines are small and run several suites at once.
 export const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 export async function until(fn, what = fn, ms = 8000) {

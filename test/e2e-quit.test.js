@@ -20,7 +20,7 @@ test('not even when the system holds it, as macOS does while its print window is
   const net = await serve({ '/in': { headers: { 'set-cookie': 'who=ada; Max-Age=86400' }, body: '<title>In</title><script>localStorage.at = "here"</script>' }, '/see': '<title>See</title>' });
   let k = await launch({ port: net.port, settings: { 'shields.https': false } });
   await k.go('http://a.test/in');
-  await k.main(({ app }) => { const b = globalThis.yggBrowser; b.stores.saved.data.note = 'kept too'; b.stores.saved.save(); b.lastWindow.win.on('close', (e) => e.preventDefault()); app.exit = () => {}; });
+  await k.main(({ app }) => { const b = globalThis.yggBrowser; b.stores.saved.data.note = 'kept too'; b.stores.saved.save(); b.lastWindow.win.on('close', (e) => e.preventDefault()); app.exit = () => { throw new Error('This would wait for the print window.'); }; });
   await k.close({ late: true });
   assert.match(fs.readFileSync(path.join(k.profile, 'yggdrasil', 'saved.json'), 'utf8'), /kept too/);
   k = await launch({ port: net.port, profile: k.profile });
