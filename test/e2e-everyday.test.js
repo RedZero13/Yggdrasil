@@ -79,8 +79,9 @@ test('a page gets only the device that was picked, and it can be taken back', as
   await title('Device');
   const form = k.ui.locator('.devices');
   for (const kind of ['usb', 'hid', 'serial']) { // Chromium really asks. Little is plugged in here.
-    await k.page(`document.title = 'Device'; window.kind = '${kind}'`);
-    await click('button');
+    await k.page(`document.title = 'Device'; window.kind = '${kind}'; window.hit = false; addEventListener('click', () => { window.hit = true; }, { once: true, capture: true }); 0`);
+    for (let n = 0; n < 3 && !(await k.page('window.hit')); n++) { await click('button'); await until(() => k.page('window.hit'), 'the click', 1500).catch(() => {}); } // A made-up click can get lost. One that arrives must bring the question.
+    assert.ok(await k.page('window.hit'), 'the click reached the page');
     await form.getByText('Nothing suitable is connected').or(form.getByRole('radio')).first().waitFor(); // A test machine may have a port or a keyboard of its own.
     assert.equal(await form.getByRole('button', { name: 'Connect' }).isDisabled(), !(await form.getByRole('radio').count()));
     await k.ui.keyboard.press('Escape');

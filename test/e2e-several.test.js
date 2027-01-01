@@ -44,6 +44,7 @@ test('the keyboard does the same, and Escape lets go', async () => {
   await tab(6).focus();
   await k.ui.keyboard.press('Shift+Enter');
   await until(async () => (await names()) === '56', 'counted from the last one');
+  await k.ui.locator('#side .tab .body[aria-pressed="true"]', { hasText: 'Page 6' }).waitFor(); // Until the window shows it, Escape has nothing to let go.
   await k.ui.keyboard.press('Escape');
   await until(async () => (await names()) === '');
   await k.call('command', 'tab.all');
